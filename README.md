@@ -14,9 +14,20 @@ All ASPM actions except *Open WebStorm*:
 - **Tool Window (`ASPM`)**:
   - Live ASPM & Chrome Bridge connection status + **Open ASPM** button when offline.
   - Project list with **Pinned** on top, `[Current]` highlight for the active WebStorm folder, and collapsible **Archived (N)** section.
-  - Per-project buttons: **Pin/Pinned**, **Clone Ulang** (auto-refreshes WebStorm VFS), **Push** (auto-saves open WebStorm files + interactive Push Prompt dialogs), **Run** (function picker + Chrome execution logs), **Edit**, **Archive / Restore**, **Del**.
-  - Global buttons: **Add Project** (ID / URL / title search), **Settings** (preserved files, auto-archive, auto-delete archived), **Refresh**, and **Live Log**.
+  - Per-project buttons: **Pin/Pinned**, **Clone Ulang** (auto-refreshes WebStorm VFS), **Push** (auto-saves open WebStorm files + interactive Push Prompt dialogs), **Run** (function picker + Chrome execution logs), **Edit**, **.claspignore**, **Archive / Restore**, **Del**.
+  - **.claspignore** editor: one rule per row (add / remove), clasp's defaults when the file doesn't exist yet, and an option to keep the file on Clone Ulang. Requires ASPM desktop app 2.1.0 or newer.
+  - Global buttons: **Add Project** (ID / URL / title search), **Settings** (preserved files as an add / remove list, auto-archive, auto-delete archived), **Refresh**, and **Live Log**.
 - **Tools → ASPM** menu actions for the currently open WebStorm project (`Push`, `Run Function in Chrome...`, `Clone Ulang`, `Toggle Pin`, `Add Project...`, `Settings...`, `Open ASPM Desktop App`).
+
+## Compatibility
+
+WebStorm **2024.2 (build 242)** or newer.
+
+The plugin ID is `com.jundfauz.aspm`, listed as **ASPM - Apps Script Manager**. If you installed a build up to 1.1.0
+(ID `com.jundfauz.aspm.webstorm`), uninstall it before installing this one; otherwise both load side by side.
+
+Marketplace rules to keep in `plugin.xml`: the ID must not contain `webstorm`; the name is at most 30 characters, uses
+no em dash, and contains neither "Plugin", "IntelliJ" nor a JetBrains product name.
 
 ## Build
 

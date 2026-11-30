@@ -2,6 +2,8 @@ package com.jundfauz.aspm;
 
 import com.intellij.ide.BrowserUtil;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
@@ -18,13 +20,15 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.HierarchyListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
+import java.util.function.BiConsumer;
 
 /**
  * Thin Swing/IntelliJ dialogs delegating all execution & validation to the ASPM Windows app.
@@ -93,6 +97,25 @@ public final class AspmDialogs {
         dlg.show();
     }
 
+    public static void showClaspIgnoreDialog(Project ideProject, ProjectItem item) {
+        AspmClientService svc = AspmClientService.getInstance();
+        if (!svc.isConnected()) {
+            showError(ideProject, "ASPM Not Running", "Open the ASPM desktop app first.");
+            return;
+        }
+        // ASPM reads the file from disk, so unsaved editor changes must land there first
+        FileDocumentManager.getInstance().saveAllDocuments();
+        svc.getClaspIgnore(item).whenComplete((data, err) ->
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (err != null) {
+                        showError(ideProject, ".claspignore Error", AspmClientService.unwrap(err));
+                        return;
+                    }
+                    new ClaspIgnoreDialog(ideProject, item, data).show();
+                })
+        );
+    }
+
     public static void showSettingsDialog(Project ideProject) {
         AspmClientService svc = AspmClientService.getInstance();
         if (!svc.isConnected()) {
@@ -101,6 +124,24 @@ public final class AspmDialogs {
         }
         SettingsDialog dlg = new SettingsDialog(ideProject, svc.getState());
         dlg.show();
+    }
+
+    /** A dialog that stays open while ASPM answers one of its requests. */
+    private abstract static class ReplyDialog extends DialogWrapper {
+        ReplyDialog(Project ideProject) {
+            super(ideProject);
+        }
+
+        /**
+         * Handles a reply on the UI thread while this dialog is open. Call it on the UI thread of
+         * the visible dialog: without its modality the reply is queued until the dialog is gone.
+         */
+        <T> BiConsumer<T, Throwable> replyHandler(BiConsumer<T, Throwable> handler) {
+            ModalityState modality = ModalityState.stateForComponent(getContentPanel());
+            return (result, error) -> ApplicationManager.getApplication().invokeLater(() -> {
+                if (!isDisposed()) handler.accept(result, error);
+            }, modality);
+        }
     }
 
     // ---- Run Function Dialog --------------------------------------------------------------------
@@ -214,7 +255,7 @@ public final class AspmDialogs {
 
     // ---- Add / Edit Project Dialog --------------------------------------------------------------
 
-    private static final class AddEditProjectDialog extends DialogWrapper {
+    private static final class AddEditProjectDialog extends ReplyDialog {
         private final Project ideProject;
         private final ProjectItem editing;
         private final JBTextField inputField = new JBTextField();
@@ -243,8 +284,22 @@ public final class AspmDialogs {
             init();
             getOKAction().setEnabled(false);
             if (editing != null) {
-                doFetch();
+                fetchOnceShown();
             }
+        }
+
+        /** Fetches when the dialog is on screen: only then can the reply be delivered to it. */
+        private void fetchOnceShown() {
+            JComponent content = getContentPanel();
+            content.addHierarchyListener(new HierarchyListener() {
+                @Override
+                public void hierarchyChanged(HierarchyEvent e) {
+                    if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && content.isShowing()) {
+                        content.removeHierarchyListener(this);
+                        SwingUtilities.invokeLater(AddEditProjectDialog.this::doFetch);
+                    }
+                }
+            });
         }
 
         @Override
@@ -315,25 +370,23 @@ public final class AspmDialogs {
             }
             fetchButton.setEnabled(false);
             fetchButton.setText("Fetching...");
-            AspmClientService.getInstance().fetchInfo(query).whenComplete((res, err) ->
-                    ApplicationManager.getApplication().invokeLater(() -> {
-                        fetchButton.setEnabled(true);
-                        fetchButton.setText("Fetch Info");
-                        if (err != null) {
-                            showError(ideProject, "Fetch Error", err.getMessage());
-                            return;
-                        }
-                        if (res.error != null && !res.error.isBlank()) {
-                            showError(ideProject, "Error", res.error);
-                            return;
-                        }
-                        if (res.isSearch) {
-                            handleSearchMatches(query, res.matches);
-                        } else {
-                            applyFetched(res);
-                        }
-                    })
-            );
+            AspmClientService.getInstance().fetchInfo(query).whenComplete(this.<FetchResult>replyHandler((res, err) -> {
+                fetchButton.setEnabled(true);
+                fetchButton.setText("Fetch Info");
+                if (err != null) {
+                    showError(ideProject, "Fetch Error", AspmClientService.unwrap(err));
+                    return;
+                }
+                if (res.error != null && !res.error.isBlank()) {
+                    showError(ideProject, "Error", res.error);
+                    return;
+                }
+                if (res.isSearch) {
+                    handleSearchMatches(query, res.matches);
+                } else {
+                    applyFetched(res);
+                }
+            }));
         }
 
         private void handleSearchMatches(String query, List<ScriptMatch> matches) {
@@ -369,7 +422,7 @@ public final class AspmDialogs {
             } else {
                 ScriptMatch picked = chosen;
                 AspmClientService.getInstance().addProject(picked.id, "", "latest", picked.name)
-                        .thenAccept(r -> ApplicationManager.getApplication().invokeLater(() -> {
+                        .whenComplete(this.<CmdResult>replyHandler((r, err) -> {
                             if (r.ok) {
                                 close(OK_EXIT_CODE);
                             } else {
@@ -418,13 +471,9 @@ public final class AspmDialogs {
             String ver = (String) versionBox.getSelectedItem();
             if (title.isEmpty()) return;
             AspmClientService.getInstance().suggestPath(title, ver != null ? ver : "latest")
-                    .thenAccept(path -> {
-                        if (path != null && !path.isBlank()) {
-                            ApplicationManager.getApplication().invokeLater(() -> {
-                                if (!updatingUi) pathField.setText(path);
-                            });
-                        }
-                    });
+                    .whenComplete(this.<String>replyHandler((path, err) -> {
+                        if (path != null && !path.isBlank() && !updatingUi) pathField.setText(path);
+                    }));
         }
 
         @Override
@@ -436,13 +485,15 @@ public final class AspmDialogs {
                 showError(ideProject, "Error", "All fields are required.");
                 return;
             }
+            setOKActionEnabled(false);
             var fut = (editing != null)
                     ? AspmClientService.getInstance().editProject(editing.id, editing.path, id, path, version)
                     : AspmClientService.getInstance().addProject(id, path, version, titleField.getText().trim());
-            fut.thenAccept(r -> ApplicationManager.getApplication().invokeLater(() -> {
+            fut.whenComplete(this.<CmdResult>replyHandler((r, err) -> {
                 if (r.ok) {
-                    super.doOKAction();
+                    close(OK_EXIT_CODE);
                 } else {
+                    setOKActionEnabled(true);
                     handleCmdResult(ideProject, "Save Project", r);
                 }
             }));
@@ -486,12 +537,93 @@ public final class AspmDialogs {
         }
     }
 
+    // ---- .claspignore Dialog --------------------------------------------------------------------
+
+    private static final class ClaspIgnoreDialog extends ReplyDialog {
+        private final Project ideProject;
+        private final ProjectItem item;
+        private final ClaspIgnoreData data;
+        private final AspmListEditor editor = new AspmListEditor(
+                "e.g. **/test/**",
+                "No rules: saving removes .claspignore, so clasp uses its defaults.");
+        private final JBCheckBox keepBox =
+                new JBCheckBox("Keep .claspignore on Clone Ulang (applies to all projects)");
+
+        ClaspIgnoreDialog(Project ideProject, ProjectItem item, ClaspIgnoreData data) {
+            super(ideProject);
+            this.ideProject = ideProject;
+            this.item = item;
+            this.data = data;
+            setTitle(".claspignore — " + item.displayName());
+            setOKButtonText("Save");
+            editor.setItems(data.entries);
+            keepBox.setSelected(data.keptOnClone);
+            init();
+            editor.addOnEnter(getDisposable());
+        }
+
+        @Override
+        protected JComponent createCenterPanel() {
+            JPanel root = new JPanel(new BorderLayout(0, 8));
+
+            JBLabel title = new JBLabel("Files clasp push should ignore");
+            title.setFont(title.getFont().deriveFont(Font.BOLD));
+            JBLabel sub = new JBLabel("<html>Rules apply from top to bottom; start a rule with <b>!</b> to push matching files."
+                    + (data.exists ? "" : "<br/>This project has no .claspignore yet: these are clasp's defaults,"
+                    + " and a saved file replaces all of them.")
+                    + "</html>");
+            sub.setForeground(JBColor.GRAY);
+            JPanel top = new JPanel(new BorderLayout(0, 4));
+            top.add(title, BorderLayout.NORTH);
+            top.add(sub, BorderLayout.SOUTH);
+            root.add(top, BorderLayout.NORTH);
+
+            root.add(editor, BorderLayout.CENTER);
+            root.add(keepBox, BorderLayout.SOUTH);
+            return root;
+        }
+
+        @Override
+        public JComponent getPreferredFocusedComponent() {
+            return editor.getInput();
+        }
+
+        @Override
+        protected Action[] createLeftSideActions() {
+            return new Action[]{
+                    new AbstractAction("Reset Default") {
+                        @Override
+                        public void actionPerformed(java.awt.event.ActionEvent e) {
+                            editor.setItems(data.defaults);
+                        }
+                    }
+            };
+        }
+
+        @Override
+        protected void doOKAction() {
+            setOKActionEnabled(false);
+            AspmClientService.getInstance()
+                    .saveClaspIgnore(item, editor.getItemsIncludingPending(), keepBox.isSelected())
+                    .whenComplete(this.<CmdResult>replyHandler((r, err) -> {
+                        if (r.ok) {
+                            close(OK_EXIT_CODE);
+                        } else {
+                            setOKActionEnabled(true);
+                            showError(ideProject, ".claspignore Error", r.error);
+                        }
+                    }));
+        }
+    }
+
     // ---- Settings Dialog ------------------------------------------------------------------------
 
-    private static final class SettingsDialog extends DialogWrapper {
+    private static final class SettingsDialog extends ReplyDialog {
         private final Project ideProject;
         private final StateSnapshot state;
-        private final JBTextArea preservedArea = new JBTextArea(9, 40);
+        private final AspmListEditor preservedEditor = new AspmListEditor(
+                "e.g. docs/notes.txt",
+                "No entries: Clone Ulang removes everything.");
         private final JBCheckBox archiveBox = new JBCheckBox("Archive untouched scripts after");
         private final JBTextField archiveDaysField = new JBTextField(5);
         private final JBCheckBox deleteBox = new JBCheckBox("Delete from archive list after");
@@ -505,8 +637,7 @@ public final class AspmDialogs {
             setOKButtonText("Save");
 
             SettingsData s = state.settings != null ? state.settings : new SettingsData();
-            preservedArea.setText(String.join("\n", s.preserved != null ? s.preserved : List.of()));
-            preservedArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            preservedEditor.setItems(s.preserved != null ? s.preserved : List.of());
             archiveBox.setSelected(s.auto_archive_enabled);
             archiveDaysField.setText(String.valueOf(Math.max(1, s.auto_archive_days)));
             archiveDaysField.setEnabled(s.auto_archive_enabled);
@@ -517,24 +648,24 @@ public final class AspmDialogs {
             archiveBox.addActionListener(e -> archiveDaysField.setEnabled(archiveBox.isSelected()));
             deleteBox.addActionListener(e -> deleteDaysField.setEnabled(deleteBox.isSelected()));
             init();
+            preservedEditor.addOnEnter(getDisposable());
         }
 
         @Override
         protected JComponent createCenterPanel() {
             JPanel root = new JPanel(new BorderLayout(8, 10));
-            root.setPreferredSize(new Dimension(460, 340));
 
             JPanel top = new JPanel(new BorderLayout(4, 4));
             JBLabel title = new JBLabel("Files/folders to keep on Clone Ulang");
             title.setFont(title.getFont().deriveFont(Font.BOLD));
-            JBLabel sub = new JBLabel("One per line, relative to the project folder (e.g. .idea, tsconfig.json)");
+            JBLabel sub = new JBLabel("Paths are relative to the project folder.");
             sub.setForeground(JBColor.GRAY);
             sub.setFont(sub.getFont().deriveFont(11.5f));
             top.add(title, BorderLayout.NORTH);
             top.add(sub, BorderLayout.SOUTH);
             root.add(top, BorderLayout.NORTH);
 
-            root.add(new JBScrollPane(preservedArea), BorderLayout.CENTER);
+            root.add(preservedEditor, BorderLayout.CENTER);
 
             JPanel bottom = new JPanel();
             bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
@@ -577,7 +708,7 @@ public final class AspmDialogs {
                             List<String> defPreserved = !state.defaultPreserved.isEmpty()
                                     ? state.defaultPreserved
                                     : List.of(".idea", ".gitignore", "global.d.ts", "index.d.ts", "tsconfig.json");
-                            preservedArea.setText(String.join("\n", defPreserved));
+                            preservedEditor.setItems(defPreserved);
                             archiveBox.setSelected(true);
                             archiveDaysField.setEnabled(true);
                             archiveDaysField.setText(String.valueOf(state.defaultAutoArchiveDays));
@@ -616,17 +747,19 @@ public final class AspmDialogs {
             }
 
             SettingsData next = new SettingsData();
-            next.preserved = new ArrayList<>(Arrays.asList(preservedArea.getText().split("\\R")));
+            next.preserved = preservedEditor.getItemsIncludingPending();
             next.auto_archive_enabled = archiveBox.isSelected();
             next.auto_archive_days = Math.max(1, archiveDays);
             next.auto_delete_archived_enabled = deleteBox.isSelected();
             next.auto_delete_archived_days = Math.max(1, deleteDays);
 
+            setOKActionEnabled(false);
             AspmClientService.getInstance().saveSettings(next)
-                    .thenAccept(r -> ApplicationManager.getApplication().invokeLater(() -> {
+                    .whenComplete(this.<CmdResult>replyHandler((r, err) -> {
                         if (r.ok) {
-                            super.doOKAction();
+                            close(OK_EXIT_CODE);
                         } else {
+                            setOKActionEnabled(true);
                             handleCmdResult(ideProject, "Settings Error", r);
                         }
                     }));

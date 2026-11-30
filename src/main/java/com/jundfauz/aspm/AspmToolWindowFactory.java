@@ -57,7 +57,7 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
         private final JBLabel promptLabel = new JBLabel();
         private final JButton promptAnswerBtn = new JButton("Answer Prompt...");
 
-        private final JPanel listContainer = new JPanel();
+        private final JPanel listContainer = new AspmUi.WidthTrackingPanel();
         private final JTextArea logArea = new JTextArea();
 
         AspmPanel(Project ideProject) {
@@ -242,20 +242,9 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
         }
 
         private JPanel buildActiveCard(ProjectItem p, boolean isCloning) {
-            JPanel card = new JPanel();
-            card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-            card.setAlignmentX(Component.LEFT_ALIGNMENT);
-            card.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(JBColor.border(), 1),
-                    JBUI.Borders.empty(6, 8)
-            ));
-            card.setBackground(CURRENT_BG);
-            card.setOpaque(true);
-
-            // Line 1: Pin button + Name + Current badge
-            JPanel top = new JPanel(new BorderLayout(6, 0));
-            top.setOpaque(false);
-            top.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JBLabel nameLbl = new JBLabel(p.displayName());
+            nameLbl.setFont(nameLbl.getFont().deriveFont(Font.BOLD));
+            nameLbl.setToolTipText(p.path);
 
             JButton pinBtn = compactButton(p.pinned ? "Pinned" : "Pin");
             if (p.pinned) {
@@ -267,26 +256,6 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             }
             pinBtn.addActionListener(e -> client.sendTogglePin(p)
                     .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Pin Error", r)));
-            top.add(pinBtn, BorderLayout.WEST);
-
-            JBLabel nameLbl = new JBLabel(p.displayName());
-            nameLbl.setFont(nameLbl.getFont().deriveFont(Font.BOLD));
-            nameLbl.setToolTipText(p.path);
-            top.add(nameLbl, BorderLayout.CENTER);
-            card.add(top);
-
-            // Path subtitle
-            JBLabel pathLbl = new JBLabel(p.path);
-            pathLbl.setForeground(JBColor.GRAY);
-            pathLbl.setFont(pathLbl.getFont().deriveFont(11f));
-            pathLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
-            pathLbl.setBorder(JBUI.Borders.empty(2, 0, 4, 0));
-            card.add(pathLbl);
-
-            // Line 2: All ASPM actions except Open WebStorm
-            JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-            btns.setOpaque(false);
-            btns.setAlignmentX(Component.LEFT_ALIGNMENT);
 
             JButton cloneBtn = compactButton(isCloning ? "Cloning..." : "Clone Ulang");
             cloneBtn.setEnabled(!isCloning);
@@ -303,6 +272,11 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             JButton editBtn = compactButton("Edit");
             editBtn.addActionListener(e -> AspmDialogs.showAddOrEditDialog(ideProject, p));
 
+            JButton ignoreBtn = compactButton(".claspignore");
+            ignoreBtn.setEnabled(!isCloning);
+            ignoreBtn.setToolTipText("Edit which files clasp push ignores");
+            ignoreBtn.addActionListener(e -> AspmDialogs.showClaspIgnoreDialog(ideProject, p));
+
             JButton archiveBtn = compactButton("Archive");
             archiveBtn.setEnabled(!isCloning && !p.pinned);
             archiveBtn.setToolTipText(p.pinned ? "Pinned scripts cannot be archived" : "Move to Archived section");
@@ -313,56 +287,41 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             delBtn.setForeground(ERR_RED);
             delBtn.addActionListener(e -> AspmDialogs.confirmAndDelete(ideProject, p));
 
-            btns.add(cloneBtn);
-            btns.add(pushBtn);
-            btns.add(runBtn);
-            btns.add(editBtn);
-            btns.add(archiveBtn);
-            btns.add(delBtn);
-            card.add(btns);
-
-            card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
+            JPanel card = AspmUi.projectCard(nameLbl,
+                    pinBtn, cloneBtn, pushBtn, runBtn,
+                    editBtn, ignoreBtn, archiveBtn, delBtn);
+            card.setBorder(cardBorder());
+            card.setBackground(CURRENT_BG);
+            card.setOpaque(true);
             return card;
         }
 
         private JPanel buildArchivedCard(ProjectItem p) {
-            JPanel card = new JPanel(new BorderLayout(6, 2));
-            card.setAlignmentX(Component.LEFT_ALIGNMENT);
-            card.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(JBColor.border(), 1),
-                    JBUI.Borders.empty(4, 7)
-            ));
-
             String age = AspmModels.formatAge(p.archived_at);
             if (age == null) age = AspmModels.formatAge(p.last_touched);
             String label = p.displayName() + (age != null ? "  [archived " + age + "]" : "");
 
-            JPanel left = new JPanel();
-            left.setLayout(new BoxLayout(left, BoxLayout.Y_AXIS));
-            left.setOpaque(false);
             JBLabel nameLbl = new JBLabel(label);
             nameLbl.setForeground(JBColor.GRAY);
-            JBLabel pathLbl = new JBLabel(p.path);
-            pathLbl.setForeground(JBColor.GRAY);
-            pathLbl.setFont(pathLbl.getFont().deriveFont(11f));
-            left.add(nameLbl);
-            left.add(pathLbl);
-            card.add(left, BorderLayout.CENTER);
+            nameLbl.setToolTipText(p.path);
 
-            JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-            right.setOpaque(false);
             JButton restoreBtn = compactButton("Restore");
             restoreBtn.addActionListener(e -> client.sendRestore(p)
                     .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Restore Error", r)));
             JButton delBtn = compactButton("Del");
             delBtn.setForeground(ERR_RED);
             delBtn.addActionListener(e -> AspmDialogs.confirmAndDelete(ideProject, p));
-            right.add(restoreBtn);
-            right.add(delBtn);
-            card.add(right, BorderLayout.EAST);
 
-            card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
+            JPanel card = AspmUi.projectCard(nameLbl, restoreBtn, delBtn);
+            card.setBorder(cardBorder());
             return card;
+        }
+
+        private static javax.swing.border.Border cardBorder() {
+            return BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(JBColor.border(), 1),
+                    JBUI.Borders.empty(8)
+            );
         }
 
         private static JButton compactButton(String text) {

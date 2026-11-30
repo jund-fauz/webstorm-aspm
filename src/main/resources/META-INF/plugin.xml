@@ -1,15 +1,18 @@
 <idea-plugin>
-    <id>com.jundfauz.aspm.webstorm</id>
-    <name>ASPM — Apps Script Project Manager</name>
-    <version>1.0.1</version>
+    <id>com.jundfauz.aspm</id>
+    <name>ASPM - Apps Script Manager</name>
+    <version>1.2.0</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
-        Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app.<br/>
-        Run Push, Run in Chrome, Clone Ulang, Pin, Archive/Restore, Add/Edit/Delete Project, and Settings
-        directly from WebStorm without duplicating any logic — all commands execute in the single running ASPM Windows service.
+        Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app,
+        which must be installed and running.<br/>
+        Run Push, Run in Chrome, Clone Ulang, Pin, Archive/Restore, Add/Edit/Delete Project, edit
+        .claspignore, and change Settings directly from WebStorm without duplicating any logic — all commands
+        execute in the single running ASPM Windows service.
     ]]></description>
 
-    <idea-version since-build="241"/>
+    <!-- 242 (2024.2) is the first branch running Java 21, which build.ps1 compiles for -->
+    <idea-version since-build="242"/>
     <depends>com.intellij.modules.platform</depends>
 
     <extensions defaultExtensionNs="com.intellij">

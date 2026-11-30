@@ -40,6 +40,14 @@ public final class AspmModels {
         public int auto_delete_archived_days = 30;
     }
 
+    /** The ignore rules clasp applies to one project; {@code exists} is false while they are its defaults. */
+    public static final class ClaspIgnoreData {
+        public boolean exists = false;
+        public List<String> entries = new ArrayList<>();
+        public List<String> defaults = new ArrayList<>();
+        public boolean keptOnClone = false;
+    }
+
     public static final class StateSnapshot {
         public List<ProjectItem> projects = new ArrayList<>();
         public SettingsData settings = new SettingsData();

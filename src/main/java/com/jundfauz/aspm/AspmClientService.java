@@ -305,6 +305,35 @@ public final class AspmClientService implements Disposable {
         return sendCmd(req);
     }
 
+    public CompletableFuture<ClaspIgnoreData> getClaspIgnore(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "get_claspignore");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendRequest(req, 10).thenApply(resp -> {
+            if (!"claspignore".equals(str(resp, "type"))) {
+                String error = str(resp, "error");
+                throw new IllegalStateException("Unknown command.".equals(error)
+                        ? "Update the ASPM desktop app to 2.1.0 or newer to edit .claspignore."
+                        : error);
+            }
+            return gson.fromJson(resp, ClaspIgnoreData.class);
+        });
+    }
+
+    public CompletableFuture<CmdResult> saveClaspIgnore(ProjectItem p, List<String> entries, boolean keepOnClone) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "save_claspignore");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        req.add("entries", gson.toJsonTree(entries));
+        req.addProperty("keepOnClone", keepOnClone);
+        return sendCmd(req).thenApply(result -> {
+            if (result.ok) refreshFolder(p.path);
+            return result;
+        });
+    }
+
     public CompletableFuture<CmdResult> sendRefresh() {
         JsonObject req = new JsonObject();
         req.addProperty("cmd", "refresh");
@@ -443,14 +472,7 @@ public final class AspmClientService implements Disposable {
             }
             case "clone_finished" -> {
                 String path = str(msg, "path");
-                if (!path.isEmpty()) {
-                    ApplicationManager.getApplication().invokeLater(() -> {
-                        VirtualFile vf = LocalFileSystem.getInstance().refreshAndFindFileByPath(path.replace('\\', '/'));
-                        if (vf != null) {
-                            VfsUtil.markDirtyAndRefresh(true, true, true, vf);
-                        }
-                    });
-                }
+                if (!path.isEmpty()) refreshFolder(path);
             }
             case "push_prompt" -> {
                 PushPromptData prompt = gson.fromJson(msg, PushPromptData.class);
@@ -475,6 +497,16 @@ public final class AspmClientService implements Disposable {
         }
     }
 
+    /** Makes WebStorm re-read a project folder that ASPM changed on disk. */
+    private void refreshFolder(String path) {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            VirtualFile vf = LocalFileSystem.getInstance().refreshAndFindFileByPath(path.replace('\\', '/'));
+            if (vf != null) {
+                VfsUtil.markDirtyAndRefresh(true, true, true, vf);
+            }
+        });
+    }
+
     private void trimLogLocked() {
         if (logBuffer.length() > MAX_LOG_CHARS) {
             logBuffer.delete(0, logBuffer.length() - MAX_LOG_CHARS);
@@ -493,7 +525,7 @@ public final class AspmClientService implements Disposable {
         return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : "";
     }
 
-    private static String unwrap(Throwable t) {
+    static String unwrap(Throwable t) {
         while (t.getCause() != null && (t instanceof CompletionException || t instanceof ExecutionException)) {
             t = t.getCause();
         }
