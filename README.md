@@ -1,0 +1,36 @@
+# ASPM WebStorm Plugin
+
+Thin WebStorm client for **ASPM — Apps Script Project Manager** (Windows desktop app).
+
+## Architecture
+
+- **Single running service**: All logic (`clasp`, Clone Ulang cleanup, Chrome Bridge, auto-archive, auto-delete archived, pin, config/settings storage) lives exclusively in the ASPM Windows desktop app on `ws://127.0.0.1:47821`.
+- **Thin IDE client**: This plugin connects to the running ASPM Windows app over WebSocket (`X-ASPM-Client: webstorm`), mirrors live state & logs, and forwards commands.
+- **App status & launcher**: When ASPM is not running, the plugin shows `ASPM: Not running` and provides an **Open ASPM** button (launches the MSIX Store app, local `aspm.exe`, or a user-selected executable path).
+
+## Features
+
+All ASPM actions except *Open WebStorm*:
+- **Tool Window (`ASPM`)**:
+  - Live ASPM & Chrome Bridge connection status + **Open ASPM** button when offline.
+  - Project list with **Pinned** on top, `[Current]` highlight for the active WebStorm folder, and collapsible **Archived (N)** section.
+  - Per-project buttons: **Pin/Pinned**, **Clone Ulang** (auto-refreshes WebStorm VFS), **Push** (auto-saves open WebStorm files + interactive Push Prompt dialogs), **Run** (function picker + Chrome execution logs), **Edit**, **Archive / Restore**, **Del**.
+  - Global buttons: **Add Project** (ID / URL / title search), **Settings** (preserved files, auto-archive, auto-delete archived), **Refresh**, and **Live Log**.
+- **Tools → ASPM** menu actions for the currently open WebStorm project (`Push`, `Run Function in Chrome...`, `Clone Ulang`, `Toggle Pin`, `Add Project...`, `Settings...`, `Open ASPM Desktop App`).
+
+## Build
+
+Requires WebStorm installed (uses its bundled JBR `javac` and platform JARs; no Gradle/Maven download required):
+
+```powershell
+.\build.ps1
+```
+
+Output: `dist\aspm-webstorm-plugin-<version>.zip`
+
+## Install in WebStorm
+
+1. Open **Settings → Plugins**.
+2. Click the gear icon (**⚙️**) → **Install Plugin from Disk...**
+3. Select `dist\aspm-webstorm-plugin-<version>.zip` and restart WebStorm if prompted.
+4. Open the **ASPM** tool window on the right sidebar. Make sure ASPM desktop app is running (or click **Open ASPM** in the tool window).

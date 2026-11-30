@@ -1,0 +1,547 @@
+package com.jundfauz.aspm;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.intellij.notification.NotificationGroupManager;
+import com.intellij.notification.NotificationType;
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.components.Service;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VfsUtil;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.jundfauz.aspm.AspmModels.*;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Application-level thin WebSocket client connecting WebStorm to the single running
+ * ASPM Windows desktop service on ws://127.0.0.1:47821.
+ */
+@Service(Service.Level.APP)
+public final class AspmClientService implements Disposable {
+    public static final int PORT = 47821;
+    private static final String WS_URL = "ws://127.0.0.1:" + PORT;
+    private static final int MAX_LOG_CHARS = 200_000;
+
+    public interface Listener {
+        default void onConnectionChanged(boolean connected) {}
+        default void onStateUpdated(StateSnapshot state) {}
+        default void onLogReplaced(String fullText) {}
+        default void onLogAppended(String line) {}
+        default void onPushPrompt(PushPromptData prompt) {}
+        default void onPushPromptCleared() {}
+    }
+
+    private final Gson gson = new Gson();
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(2))
+            .build();
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "aspm-ws-supervisor");
+        t.setDaemon(true);
+        return t;
+    });
+    private final ExecutorService sendExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "aspm-ws-sender");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final ConcurrentHashMap<String, CompletableFuture<JsonObject>> pending = new ConcurrentHashMap<>();
+    private final AtomicBoolean disposed = new AtomicBoolean(false);
+    private final AtomicBoolean connecting = new AtomicBoolean(false);
+
+    private volatile WebSocket socket;
+    private volatile boolean connected = false;
+    private volatile StateSnapshot latestState = new StateSnapshot();
+    private volatile PushPromptData activePrompt = null;
+    private final StringBuilder logBuffer = new StringBuilder();
+
+    public static AspmClientService getInstance() {
+        return ApplicationManager.getApplication().getService(AspmClientService.class);
+    }
+
+    public AspmClientService() {
+        scheduler.scheduleWithFixedDelay(this::ensureConnected, 0, 2, TimeUnit.SECONDS);
+    }
+
+    public void addListener(Listener listener) {
+        listeners.add(listener);
+    }
+
+    public void removeListener(Listener listener) {
+        listeners.remove(listener);
+    }
+
+    public boolean isConnected() {
+        return connected;
+    }
+
+    public StateSnapshot getState() {
+        return latestState;
+    }
+
+    public PushPromptData getActivePrompt() {
+        return activePrompt;
+    }
+
+    public String getLogText() {
+        synchronized (logBuffer) {
+            return logBuffer.toString();
+        }
+    }
+
+    public void clearLocalLog() {
+        synchronized (logBuffer) {
+            logBuffer.setLength(0);
+        }
+        notifyListeners(l -> l.onLogReplaced(""));
+    }
+
+    public ProjectItem findProjectForBasePath(String basePath) {
+        if (basePath == null || basePath.isBlank()) return null;
+        String target = AspmModels.normalizePath(basePath);
+        StateSnapshot state = latestState;
+        if (state == null || state.projects == null) return null;
+        for (ProjectItem p : state.projects) {
+            if (AspmModels.normalizePath(p.path).equals(target)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    public void triggerReconnectNow() {
+        if (!disposed.get() && !connected) {
+            scheduler.execute(this::ensureConnected);
+        }
+    }
+
+    // ---- Commands forwarded directly to ASPM Windows app ----------------------------------------
+
+    public CompletableFuture<CmdResult> sendClone(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "clone");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> sendPush(ProjectItem p) {
+        // Save all open WebStorm documents before ASPM executes clasp push
+        ApplicationManager.getApplication().invokeAndWait(() ->
+                FileDocumentManager.getInstance().saveAllDocuments()
+        );
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "push");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<List<FunctionEntry>> listFunctions(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "list_functions");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendRequest(req, 10).thenApply(resp -> {
+            List<FunctionEntry> out = new ArrayList<>();
+            JsonArray arr = resp.getAsJsonArray("functions");
+            if (arr != null) {
+                for (JsonElement el : arr) {
+                    if (el.isJsonArray()) {
+                        JsonArray pair = el.getAsJsonArray();
+                        if (pair.size() >= 2) {
+                            out.add(new FunctionEntry(pair.get(0).getAsString(), pair.get(1).getAsString()));
+                        }
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
+    public CompletableFuture<CmdResult> sendRun(ProjectItem p, String functionName, String fileHint, boolean reload) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "run");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        req.addProperty("functionName", functionName);
+        req.addProperty("fileHint", fileHint != null ? fileHint : "");
+        req.addProperty("reload", reload);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> sendTogglePin(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "toggle_pin");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> sendArchive(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "archive");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> sendRestore(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "restore");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> sendDelete(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "delete");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<FetchResult> fetchInfo(String input) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "fetch_info");
+        req.addProperty("input", input);
+        return sendRequest(req, 45).thenApply(resp -> {
+            FetchResult r = new FetchResult();
+            String type = str(resp, "type");
+            if ("cmd_result".equals(type)) {
+                r.error = str(resp, "error");
+                return r;
+            }
+            if ("searched".equals(type)) {
+                r.isSearch = true;
+                if (resp.has("error") && !resp.get("error").isJsonNull()) {
+                    r.error = resp.get("error").getAsString();
+                } else {
+                    List<ScriptMatch> matches = new ArrayList<>();
+                    JsonArray arr = resp.getAsJsonArray("matches");
+                    if (arr != null) {
+                        for (JsonElement el : arr) {
+                            matches.add(gson.fromJson(el, ScriptMatch.class));
+                        }
+                    }
+                    r.matches = matches;
+                }
+                return r;
+            }
+            r.isSearch = false;
+            r.scriptId = str(resp, "scriptId");
+            r.title = str(resp, "title");
+            r.suggestedPath = str(resp, "suggestedPath");
+            List<String> versions = new ArrayList<>();
+            JsonArray vArr = resp.getAsJsonArray("versions");
+            if (vArr != null) {
+                for (JsonElement el : vArr) versions.add(el.getAsString());
+            }
+            r.versions = versions;
+            Map<String, String> descs = new LinkedHashMap<>();
+            JsonObject dObj = resp.getAsJsonObject("descriptions");
+            if (dObj != null) {
+                for (Map.Entry<String, JsonElement> e : dObj.entrySet()) {
+                    descs.put(e.getKey(), e.getValue().getAsString());
+                }
+            }
+            r.descriptions = descs;
+            return r;
+        });
+    }
+
+    public CompletableFuture<String> suggestPath(String title, String version) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "suggest_path");
+        req.addProperty("title", title);
+        req.addProperty("version", version);
+        return sendRequest(req, 5).thenApply(resp -> str(resp, "path"));
+    }
+
+    public CompletableFuture<CmdResult> addProject(String id, String path, String version, String title) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "add_project");
+        req.addProperty("id", id);
+        req.addProperty("path", path != null ? path : "");
+        req.addProperty("version", version != null ? version : "latest");
+        if (title != null) req.addProperty("title", title);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> editProject(String oldId, String oldPath, String id, String path, String version) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "edit_project");
+        req.addProperty("oldId", oldId);
+        req.addProperty("oldPath", oldPath);
+        req.addProperty("id", id);
+        req.addProperty("path", path);
+        req.addProperty("version", version);
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> saveSettings(SettingsData settings) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "save_settings");
+        req.add("settings", gson.toJsonTree(settings));
+        return sendCmd(req);
+    }
+
+    public CompletableFuture<CmdResult> sendRefresh() {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "refresh");
+        return sendCmd(req);
+    }
+
+    public void answerPushPrompt(boolean answer) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "push_prompt_answer");
+        req.addProperty("answer", answer);
+        sendRaw(req);
+    }
+
+    // ---- WebSocket transport --------------------------------------------------------------------
+
+    private CompletableFuture<CmdResult> sendCmd(JsonObject req) {
+        return sendRequest(req, 15).thenApply(resp -> {
+            boolean ok = resp.has("ok") && resp.get("ok").getAsBoolean();
+            String err = resp.has("error") && !resp.get("error").isJsonNull() ? resp.get("error").getAsString() : null;
+            return new CmdResult(ok, err);
+        }).exceptionally(ex -> new CmdResult(false, unwrap(ex)));
+    }
+
+    private CompletableFuture<JsonObject> sendRequest(JsonObject req, long timeoutSec) {
+        if (!connected || socket == null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("ASPM desktop app is not running."));
+        }
+        String reqId = UUID.randomUUID().toString().substring(0, 8);
+        req.addProperty("reqId", reqId);
+        CompletableFuture<JsonObject> fut = new CompletableFuture<>();
+        pending.put(reqId, fut);
+        fut.orTimeout(timeoutSec, TimeUnit.SECONDS).whenComplete((r, t) -> pending.remove(reqId));
+        sendRaw(req);
+        return fut;
+    }
+
+    private void sendRaw(JsonObject obj) {
+        String text = gson.toJson(obj);
+        sendExecutor.execute(() -> {
+            WebSocket ws = socket;
+            if (ws == null || !connected) return;
+            try {
+                ws.sendText(text, true).get(5, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                handleDisconnect(ws);
+            }
+        });
+    }
+
+    private void ensureConnected() {
+        if (disposed.get() || connected || !connecting.compareAndSet(false, true)) {
+            return;
+        }
+        httpClient.newWebSocketBuilder()
+                .connectTimeout(Duration.ofSeconds(2))
+                .header("X-ASPM-Client", "webstorm")
+                .buildAsync(URI.create(WS_URL), new WsListener())
+                .whenComplete((ws, err) -> {
+                    connecting.set(false);
+                    if (err != null || ws == null || disposed.get()) {
+                        if (ws != null) ws.abort();
+                        return;
+                    }
+                    socket = ws;
+                    connected = true;
+                    notifyListeners(l -> l.onConnectionChanged(true));
+                });
+    }
+
+    private void handleDisconnect(WebSocket ws) {
+        if (socket != ws && socket != null) return;
+        socket = null;
+        boolean wasConnected = connected;
+        connected = false;
+        activePrompt = null;
+        for (Map.Entry<String, CompletableFuture<JsonObject>> e : pending.entrySet()) {
+            e.getValue().completeExceptionally(new IllegalStateException("Disconnected from ASPM."));
+        }
+        pending.clear();
+        if (wasConnected) {
+            notifyListeners(l -> {
+                l.onPushPromptCleared();
+                l.onConnectionChanged(false);
+            });
+        }
+    }
+
+    private void handleIncoming(String text) {
+        JsonObject msg;
+        try {
+            msg = JsonParser.parseString(text).getAsJsonObject();
+        } catch (Exception e) {
+            return;
+        }
+        String type = str(msg, "type");
+        if ("ping".equals(type) || "pong".equals(type)) return;
+
+        // Check request-response correlation first
+        String reqId = str(msg, "reqId");
+        if (!reqId.isEmpty()) {
+            CompletableFuture<JsonObject> fut = pending.remove(reqId);
+            if (fut != null) {
+                fut.complete(msg);
+                return;
+            }
+        }
+
+        switch (type) {
+            case "state" -> {
+                StateSnapshot snap = gson.fromJson(msg, StateSnapshot.class);
+                if (snap != null) {
+                    if (snap.projects == null) snap.projects = new ArrayList<>();
+                    if (snap.settings == null) snap.settings = new SettingsData();
+                    if (snap.cloning == null) snap.cloning = new ArrayList<>();
+                    if (snap.defaultPreserved == null) snap.defaultPreserved = new ArrayList<>();
+                    latestState = snap;
+                    notifyListeners(l -> l.onStateUpdated(snap));
+                }
+            }
+            case "log_snapshot" -> {
+                String full = str(msg, "text");
+                synchronized (logBuffer) {
+                    logBuffer.setLength(0);
+                    logBuffer.append(full);
+                    trimLogLocked();
+                }
+                notifyListeners(l -> l.onLogReplaced(getLogText()));
+            }
+            case "log" -> {
+                String line = str(msg, "line");
+                synchronized (logBuffer) {
+                    logBuffer.append(line);
+                    trimLogLocked();
+                }
+                notifyListeners(l -> l.onLogAppended(line));
+            }
+            case "clone_finished" -> {
+                String path = str(msg, "path");
+                if (!path.isEmpty()) {
+                    ApplicationManager.getApplication().invokeLater(() -> {
+                        VirtualFile vf = LocalFileSystem.getInstance().refreshAndFindFileByPath(path.replace('\\', '/'));
+                        if (vf != null) {
+                            VfsUtil.markDirtyAndRefresh(true, true, true, vf);
+                        }
+                    });
+                }
+            }
+            case "push_prompt" -> {
+                PushPromptData prompt = gson.fromJson(msg, PushPromptData.class);
+                activePrompt = prompt;
+                notifyListeners(l -> l.onPushPrompt(prompt));
+            }
+            case "push_prompt_cleared" -> {
+                activePrompt = null;
+                notifyListeners(Listener::onPushPromptCleared);
+            }
+            case "notice" -> {
+                String title = str(msg, "title");
+                String body = str(msg, "body");
+                ApplicationManager.getApplication().invokeLater(() ->
+                        NotificationGroupManager.getInstance()
+                                .getNotificationGroup("ASPM Notifications")
+                                .createNotification(title, body, NotificationType.INFORMATION)
+                                .notify(null)
+                );
+            }
+            default -> {}
+        }
+    }
+
+    private void trimLogLocked() {
+        if (logBuffer.length() > MAX_LOG_CHARS) {
+            logBuffer.delete(0, logBuffer.length() - MAX_LOG_CHARS);
+        }
+    }
+
+    private void notifyListeners(java.util.function.Consumer<Listener> fn) {
+        for (Listener l : listeners) {
+            try {
+                fn.accept(l);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private static String str(JsonObject obj, String key) {
+        return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : "";
+    }
+
+    private static String unwrap(Throwable t) {
+        while (t.getCause() != null && (t instanceof CompletionException || t instanceof ExecutionException)) {
+            t = t.getCause();
+        }
+        return t.getMessage() != null ? t.getMessage() : t.toString();
+    }
+
+    @Override
+    public void dispose() {
+        disposed.set(true);
+        WebSocket ws = socket;
+        if (ws != null) {
+            try {
+                ws.sendClose(WebSocket.NORMAL_CLOSURE, "IDE closing");
+            } catch (Exception ignored) {}
+        }
+        scheduler.shutdownNow();
+        sendExecutor.shutdownNow();
+    }
+
+    private final class WsListener implements WebSocket.Listener {
+        private final StringBuilder buffer = new StringBuilder();
+
+        @Override
+        public void onOpen(WebSocket webSocket) {
+            webSocket.request(1);
+        }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            buffer.append(data);
+            if (last) {
+                String full = buffer.toString();
+                buffer.setLength(0);
+                handleIncoming(full);
+            }
+            webSocket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            handleDisconnect(webSocket);
+            return null;
+        }
+
+        @Override
+        public void onError(WebSocket webSocket, Throwable error) {
+            handleDisconnect(webSocket);
+        }
+    }
+}

@@ -1,0 +1,62 @@
+<idea-plugin>
+    <id>com.jundfauz.aspm.webstorm</id>
+    <name>ASPM — Apps Script Project Manager</name>
+    <version>1.0.1</version>
+    <vendor>JundFauz</vendor>
+    <description><![CDATA[
+        Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app.<br/>
+        Run Push, Run in Chrome, Clone Ulang, Pin, Archive/Restore, Add/Edit/Delete Project, and Settings
+        directly from WebStorm without duplicating any logic — all commands execute in the single running ASPM Windows service.
+    ]]></description>
+
+    <idea-version since-build="241"/>
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="ASPM"
+                    anchor="right"
+                    factoryClass="com.jundfauz.aspm.AspmToolWindowFactory"/>
+        <notificationGroup id="ASPM Notifications"
+                           displayType="BALLOON"/>
+    </extensions>
+
+    <actions>
+        <group id="Aspm.ToolsMenu" text="ASPM" description="Apps Script Project Manager actions" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="Aspm.PushCurrent"
+                    class="com.jundfauz.aspm.AspmActions$PushCurrentAction"
+                    text="Push Current Project"
+                    description="Save open files and run clasp push via ASPM"/>
+            <action id="Aspm.RunCurrent"
+                    class="com.jundfauz.aspm.AspmActions$RunCurrentAction"
+                    text="Run Function in Chrome..."
+                    description="Run an Apps Script function in Chrome via ASPM"/>
+            <action id="Aspm.CloneCurrent"
+                    class="com.jundfauz.aspm.AspmActions$CloneCurrentAction"
+                    text="Clone Ulang Current Project"
+                    description="Re-clone the current project via ASPM (preserving configured files)"/>
+            <action id="Aspm.TogglePinCurrent"
+                    class="com.jundfauz.aspm.AspmActions$TogglePinCurrentAction"
+                    text="Toggle Pin Current Project"
+                    description="Pin or unpin the current project in ASPM"/>
+            <separator/>
+            <action id="Aspm.AddProject"
+                    class="com.jundfauz.aspm.AspmActions$AddProjectAction"
+                    text="Add Project..."
+                    description="Add a new Apps Script project to ASPM"/>
+            <action id="Aspm.Settings"
+                    class="com.jundfauz.aspm.AspmActions$SettingsAction"
+                    text="Settings..."
+                    description="Configure ASPM preserved paths and auto-archive policies"/>
+            <separator/>
+            <action id="Aspm.OpenApp"
+                    class="com.jundfauz.aspm.AspmActions$OpenAspmAppAction"
+                    text="Open ASPM Desktop App"
+                    description="Launch the ASPM Windows desktop application"/>
+            <action id="Aspm.SetExePath"
+                    class="com.jundfauz.aspm.AspmActions$SetAspmExePathAction"
+                    text="Set ASPM Executable Path..."
+                    description="Manually select aspm.exe for launching ASPM"/>
+        </group>
+    </actions>
+</idea-plugin>

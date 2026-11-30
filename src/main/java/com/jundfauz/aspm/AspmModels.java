@@ -1,0 +1,151 @@
+package com.jundfauz.aspm;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Pure DTOs matching the JSON payloads sent by the ASPM Windows desktop app.
+ * No business logic is duplicated here.
+ */
+public final class AspmModels {
+    private AspmModels() {}
+
+    public static final class ProjectItem {
+        public String id = "";
+        public String path = "";
+        public String version = "latest";
+        public boolean archived = false;
+        public Long archived_at = null;
+        public boolean pinned = false;
+        public Long last_touched = null;
+
+        public String displayName() {
+            String base = formatNameFromPath(path);
+            if (version != null && !version.isEmpty() && !"latest".equals(version)) {
+                return base + " (v" + version + ")";
+            }
+            return base;
+        }
+    }
+
+    public static final class SettingsData {
+        public List<String> preserved = new ArrayList<>();
+        public boolean auto_archive_enabled = true;
+        public int auto_archive_days = 14;
+        public boolean auto_delete_archived_enabled = true;
+        public int auto_delete_archived_days = 30;
+    }
+
+    public static final class StateSnapshot {
+        public List<ProjectItem> projects = new ArrayList<>();
+        public SettingsData settings = new SettingsData();
+        public List<String> cloning = new ArrayList<>();
+        public int chromeCount = 0;
+        public String bridgeStatus = "Chrome: not connected";
+        public String defaultDir = "";
+        public List<String> defaultPreserved = new ArrayList<>();
+        public int defaultAutoArchiveDays = 14;
+        public int defaultArchiveDeleteDays = 30;
+    }
+
+    public static final class PushPromptData {
+        public String name = "";
+        public String kind = "";
+        public String title = "";
+        public String question = "";
+        public String url = null;
+    }
+
+    public static final class ScriptMatch {
+        public String id = "";
+        public String name = "";
+
+        @Override
+        public String toString() {
+            return name + "  —  " + id;
+        }
+    }
+
+    public static final class FunctionEntry {
+        public final String name;
+        public final String file;
+
+        public FunctionEntry(String name, String file) {
+            this.name = name;
+            this.file = file;
+        }
+
+        @Override
+        public String toString() {
+            return name + "   (" + file + ".gs)";
+        }
+    }
+
+    public static final class FetchResult {
+        public boolean isSearch;
+        public String scriptId = "";
+        public String title = "";
+        public List<String> versions = Collections.emptyList();
+        public Map<String, String> descriptions = new LinkedHashMap<>();
+        public String suggestedPath = "";
+        public List<ScriptMatch> matches = Collections.emptyList();
+        public String error = null;
+    }
+
+    public static final class CmdResult {
+        public final boolean ok;
+        public final String error;
+
+        public CmdResult(boolean ok, String error) {
+            this.ok = ok;
+            this.error = error;
+        }
+    }
+
+    public static String normalizePath(String p) {
+        if (p == null) return "";
+        String s = p.trim().replace('/', '\\');
+        while (s.endsWith("\\") && s.length() > 3) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s.toLowerCase();
+    }
+
+    public static String formatNameFromPath(String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) return "(unnamed)";
+        String trimmed = rawPath.replaceAll("[\\\\/]+$", "");
+        String folder;
+        try {
+            Path p = Path.of(trimmed).getFileName();
+            folder = p != null ? p.toString() : trimmed;
+        } catch (Exception e) {
+            int sep = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+            folder = sep >= 0 ? trimmed.substring(sep + 1) : trimmed;
+        }
+        StringBuilder out = new StringBuilder();
+        boolean prevLetter = false;
+        for (int i = 0; i < folder.length(); i++) {
+            char c = folder.charAt(i);
+            if (c == '-' || c == '_') c = ' ';
+            if (Character.isLetter(c)) {
+                out.append(prevLetter ? Character.toLowerCase(c) : Character.toUpperCase(c));
+                prevLetter = true;
+            } else {
+                out.append(c);
+                prevLetter = false;
+            }
+        }
+        return out.toString();
+    }
+
+    public static String formatAge(Long unixSecs) {
+        if (unixSecs == null) return null;
+        long now = System.currentTimeMillis() / 1000L;
+        long days = Math.max(0, (now - unixSecs) / 86_400L);
+        return days <= 0 ? "<1d ago" : days + "d ago";
+    }
+}

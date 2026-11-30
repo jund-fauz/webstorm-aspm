@@ -1,0 +1,724 @@
+package com.jundfauz.aspm;
+
+import com.intellij.ide.BrowserUtil;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.ui.JBColor;
+import com.intellij.ui.components.JBCheckBox;
+import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBList;
+import com.intellij.ui.components.JBScrollPane;
+import com.intellij.ui.components.JBTextArea;
+import com.intellij.ui.components.JBTextField;
+import com.jundfauz.aspm.AspmModels.*;
+
+import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+
+/**
+ * Thin Swing/IntelliJ dialogs delegating all execution & validation to the ASPM Windows app.
+ */
+public final class AspmDialogs {
+    private AspmDialogs() {}
+
+    public static void showError(Project project, String title, String message) {
+        ApplicationManager.getApplication().invokeLater(() ->
+                Messages.showErrorDialog(project, message != null ? message : "Unknown error", title)
+        );
+    }
+
+    public static void handleCmdResult(Project project, String title, CmdResult res) {
+        if (res != null && !res.ok && res.error != null && !res.error.isBlank()) {
+            showError(project, title, res.error);
+        }
+    }
+
+    public static void confirmAndDelete(Project ideProject, ProjectItem item) {
+        int ans = Messages.showYesNoDialog(
+                ideProject,
+                "Delete \"" + item.displayName() + "\" from the ASPM list?\n\nThe project folder on disk is not touched.",
+                "Confirm Delete",
+                "Delete",
+                "Cancel",
+                Messages.getWarningIcon()
+        );
+        if (ans == Messages.YES) {
+            AspmClientService.getInstance().sendDelete(item)
+                    .thenAccept(r -> handleCmdResult(ideProject, "Delete Error", r));
+        }
+    }
+
+    public static void showPushPromptDialog(Project ideProject, PushPromptData prompt) {
+        if (prompt == null) return;
+        PushPromptDialog dlg = new PushPromptDialog(ideProject, prompt);
+        dlg.show();
+    }
+
+    public static void showRunDialog(Project ideProject, ProjectItem item) {
+        AspmClientService svc = AspmClientService.getInstance();
+        if (!svc.isConnected()) {
+            showError(ideProject, "ASPM Not Running", "Open the ASPM desktop app first.");
+            return;
+        }
+        svc.listFunctions(item).whenComplete((functions, err) ->
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (err != null) {
+                        showError(ideProject, "Run Error", err.getMessage());
+                        return;
+                    }
+                    RunFunctionDialog dlg = new RunFunctionDialog(ideProject, item, functions != null ? functions : List.of());
+                    dlg.show();
+                })
+        );
+    }
+
+    public static void showAddOrEditDialog(Project ideProject, ProjectItem editing) {
+        AspmClientService svc = AspmClientService.getInstance();
+        if (!svc.isConnected()) {
+            showError(ideProject, "ASPM Not Running", "Open the ASPM desktop app first.");
+            return;
+        }
+        AddEditProjectDialog dlg = new AddEditProjectDialog(ideProject, editing);
+        dlg.show();
+    }
+
+    public static void showSettingsDialog(Project ideProject) {
+        AspmClientService svc = AspmClientService.getInstance();
+        if (!svc.isConnected()) {
+            showError(ideProject, "ASPM Not Running", "Open the ASPM desktop app first.");
+            return;
+        }
+        SettingsDialog dlg = new SettingsDialog(ideProject, svc.getState());
+        dlg.show();
+    }
+
+    // ---- Run Function Dialog --------------------------------------------------------------------
+
+    private static final class RunFunctionDialog extends DialogWrapper {
+        private final Project ideProject;
+        private final ProjectItem item;
+        private final List<FunctionEntry> allFunctions;
+        private final JBTextField nameField = new JBTextField();
+        private final JBLabel hintLabel = new JBLabel();
+        private final DefaultListModel<FunctionEntry> listModel = new DefaultListModel<>();
+        private final JBList<FunctionEntry> fnList = new JBList<>(listModel);
+        private final JBCheckBox reloadBox = new JBCheckBox("Reload the editor tab first (picks up pushed code)", true);
+
+        RunFunctionDialog(Project ideProject, ProjectItem item, List<FunctionEntry> functions) {
+            super(ideProject);
+            this.ideProject = ideProject;
+            this.item = item;
+            this.allFunctions = functions;
+            setTitle("Run Function — " + item.displayName());
+            setOKButtonText("Run in Chrome");
+            if (!functions.isEmpty()) {
+                nameField.setText(functions.get(0).name);
+            }
+            init();
+            refreshList();
+        }
+
+        @Override
+        protected JComponent createCenterPanel() {
+            JPanel panel = new JPanel(new BorderLayout(8, 8));
+            panel.setPreferredSize(new Dimension(460, 300));
+
+            JPanel top = new JPanel(new BorderLayout(6, 4));
+            JPanel row = new JPanel(new BorderLayout(6, 0));
+            row.add(new JBLabel("Function:"), BorderLayout.WEST);
+            row.add(nameField, BorderLayout.CENTER);
+            top.add(row, BorderLayout.NORTH);
+
+            hintLabel.setForeground(JBColor.GRAY);
+            hintLabel.setFont(hintLabel.getFont().deriveFont(11.5f));
+            top.add(hintLabel, BorderLayout.SOUTH);
+            panel.add(top, BorderLayout.NORTH);
+
+            fnList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            fnList.addListSelectionListener(e -> {
+                if (!e.getValueIsAdjusting()) {
+                    FunctionEntry sel = fnList.getSelectedValue();
+                    if (sel != null && !sel.name.equals(nameField.getText().trim())) {
+                        nameField.setText(sel.name);
+                    }
+                }
+            });
+            fnList.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (e.getClickCount() == 2 && fnList.getSelectedValue() != null) {
+                        doOKAction();
+                    }
+                }
+            });
+
+            if (!allFunctions.isEmpty()) {
+                panel.add(new JBScrollPane(fnList), BorderLayout.CENTER);
+            } else {
+                JBLabel empty = new JBLabel("No local .gs/.js/.ts functions found; enter a function name above.");
+                empty.setForeground(JBColor.GRAY);
+                panel.add(empty, BorderLayout.CENTER);
+            }
+
+            panel.add(reloadBox, BorderLayout.SOUTH);
+
+            nameField.getDocument().addDocumentListener(simpleDocListener(this::refreshList));
+            return panel;
+        }
+
+        private void refreshList() {
+            String typed = nameField.getText().trim();
+            FunctionEntry exact = allFunctions.stream().filter(f -> f.name.equals(typed)).findFirst().orElse(null);
+            hintLabel.setText(exact != null
+                    ? "in " + exact.file + ".gs"
+                    : "Not in the local clone: the extension will search every file");
+
+            String filter = typed.toLowerCase();
+            listModel.clear();
+            for (FunctionEntry f : allFunctions) {
+                if (exact != null || filter.isEmpty() || f.name.toLowerCase().contains(filter)) {
+                    listModel.addElement(f);
+                }
+            }
+        }
+
+        @Override
+        protected void doOKAction() {
+            String fnName = nameField.getText().trim();
+            if (!fnName.matches("^[A-Za-z_$][\\w$]*$")) {
+                showError(ideProject, "Error", "Enter a valid function name.");
+                return;
+            }
+            String hint = allFunctions.stream()
+                    .filter(f -> f.name.equals(fnName))
+                    .map(f -> f.file)
+                    .findFirst()
+                    .orElse("");
+            boolean reload = reloadBox.isSelected();
+            super.doOKAction();
+            AspmClientService.getInstance().sendRun(item, fnName, hint, reload)
+                    .thenAccept(r -> handleCmdResult(ideProject, "Run Error", r));
+        }
+    }
+
+    // ---- Add / Edit Project Dialog --------------------------------------------------------------
+
+    private static final class AddEditProjectDialog extends DialogWrapper {
+        private final Project ideProject;
+        private final ProjectItem editing;
+        private final JBTextField inputField = new JBTextField();
+        private final JButton fetchButton = new JButton("Fetch Info");
+        private final JBTextField titleField = new JBTextField();
+        private final JComboBox<String> versionBox = new JComboBox<>(new String[]{"latest"});
+        private final JBTextArea descArea = new JBTextArea(2, 30);
+        private final JBTextField pathField = new JBTextField();
+        private final JPanel detailsPanel = new JPanel(new GridBagLayout());
+        private Map<String, String> descriptions = new LinkedHashMap<>();
+        private boolean loaded = false;
+        private boolean keepSavedPath;
+        private boolean updatingUi = false;
+
+        AddEditProjectDialog(Project ideProject, ProjectItem editing) {
+            super(ideProject);
+            this.ideProject = ideProject;
+            this.editing = editing;
+            this.keepSavedPath = editing != null;
+            setTitle(editing != null ? "Edit Project" : "Add New Project");
+            setOKButtonText("Save Project");
+            if (editing != null) {
+                inputField.setText(editing.id);
+                pathField.setText(editing.path);
+            }
+            init();
+            getOKAction().setEnabled(false);
+            if (editing != null) {
+                doFetch();
+            }
+        }
+
+        @Override
+        protected JComponent createCenterPanel() {
+            JPanel root = new JPanel(new BorderLayout(8, 10));
+            root.setPreferredSize(new Dimension(520, 290));
+
+            JPanel top = new JPanel(new GridBagLayout());
+            GridBagConstraints g = gbc();
+            g.gridx = 0; g.gridy = 0; g.weightx = 0;
+            top.add(new JBLabel("ID / URL / Title:"), g);
+            g.gridx = 1; g.weightx = 1; g.fill = GridBagConstraints.HORIZONTAL;
+            top.add(inputField, g);
+            g.gridx = 2; g.weightx = 0; g.fill = GridBagConstraints.NONE;
+            top.add(fetchButton, g);
+            root.add(top, BorderLayout.NORTH);
+
+            fetchButton.addActionListener(e -> doFetch());
+            inputField.addActionListener(e -> doFetch());
+
+            descArea.setEditable(false);
+            descArea.setLineWrap(true);
+            descArea.setWrapStyleWord(true);
+            descArea.setOpaque(false);
+            descArea.setForeground(JBColor.GRAY);
+
+            GridBagConstraints d = gbc();
+            d.gridx = 0; d.gridy = 0; d.weightx = 0;
+            detailsPanel.add(new JBLabel("Script Title:"), d);
+            d.gridx = 1; d.weightx = 1; d.fill = GridBagConstraints.HORIZONTAL;
+            detailsPanel.add(titleField, d);
+
+            d.gridx = 0; d.gridy = 1; d.weightx = 0; d.fill = GridBagConstraints.NONE;
+            detailsPanel.add(new JBLabel("Version:"), d);
+            d.gridx = 1; d.weightx = 1; d.fill = GridBagConstraints.HORIZONTAL;
+            detailsPanel.add(versionBox, d);
+
+            d.gridx = 0; d.gridy = 2; d.weightx = 0; d.fill = GridBagConstraints.NONE;
+            detailsPanel.add(new JBLabel("Description:"), d);
+            d.gridx = 1; d.weightx = 1; d.fill = GridBagConstraints.HORIZONTAL;
+            detailsPanel.add(descArea, d);
+
+            d.gridx = 0; d.gridy = 3; d.weightx = 0; d.fill = GridBagConstraints.NONE;
+            detailsPanel.add(new JBLabel("Local Path:"), d);
+            d.gridx = 1; d.weightx = 1; d.fill = GridBagConstraints.HORIZONTAL;
+            detailsPanel.add(pathField, d);
+
+            detailsPanel.setVisible(false);
+            root.add(detailsPanel, BorderLayout.CENTER);
+
+            versionBox.addActionListener(e -> {
+                if (!updatingUi) {
+                    updateDescription();
+                    requestSuggestedPath();
+                }
+            });
+            titleField.getDocument().addDocumentListener(simpleDocListener(() -> {
+                if (!updatingUi) requestSuggestedPath();
+            }));
+            return root;
+        }
+
+        private void doFetch() {
+            String query = inputField.getText().trim();
+            if (query.isEmpty()) {
+                showError(ideProject, "Error", "Please enter a Script ID, editor URL or title first.");
+                return;
+            }
+            fetchButton.setEnabled(false);
+            fetchButton.setText("Fetching...");
+            AspmClientService.getInstance().fetchInfo(query).whenComplete((res, err) ->
+                    ApplicationManager.getApplication().invokeLater(() -> {
+                        fetchButton.setEnabled(true);
+                        fetchButton.setText("Fetch Info");
+                        if (err != null) {
+                            showError(ideProject, "Fetch Error", err.getMessage());
+                            return;
+                        }
+                        if (res.error != null && !res.error.isBlank()) {
+                            showError(ideProject, "Error", res.error);
+                            return;
+                        }
+                        if (res.isSearch) {
+                            handleSearchMatches(query, res.matches);
+                        } else {
+                            applyFetched(res);
+                        }
+                    })
+            );
+        }
+
+        private void handleSearchMatches(String query, List<ScriptMatch> matches) {
+            if (matches == null || matches.isEmpty()) {
+                showError(ideProject, "Not Found",
+                        "No standalone Apps Script project titled \"" + query + "\" found in your Drive.\n\n"
+                                + "Scripts attached to a Spreadsheet/Doc can't be searched by title. "
+                                + "Open the script in the browser and paste its URL (or ID) here instead.");
+                return;
+            }
+            ScriptMatch chosen = null;
+            if (matches.size() == 1) {
+                ScriptMatch m = matches.get(0);
+                int ans = Messages.showYesNoDialog(
+                        ideProject,
+                        "Is this the right project?\n\nTitle: " + m.name + "\nID: " + m.id,
+                        "Confirm Project",
+                        "Yes", "No", Messages.getQuestionIcon()
+                );
+                if (ans == Messages.YES) chosen = m;
+            } else {
+                PickScriptDialog pick = new PickScriptDialog(ideProject, matches);
+                if (pick.showAndGet()) {
+                    chosen = pick.getSelected();
+                }
+            }
+            if (chosen == null) return;
+
+            if (editing != null) {
+                inputField.setText(chosen.id);
+                keepSavedPath = false;
+                doFetch();
+            } else {
+                ScriptMatch picked = chosen;
+                AspmClientService.getInstance().addProject(picked.id, "", "latest", picked.name)
+                        .thenAccept(r -> ApplicationManager.getApplication().invokeLater(() -> {
+                            if (r.ok) {
+                                close(OK_EXIT_CODE);
+                            } else {
+                                handleCmdResult(ideProject, "Add Project", r);
+                            }
+                        }));
+            }
+        }
+
+        private void applyFetched(FetchResult res) {
+            updatingUi = true;
+            try {
+                loaded = true;
+                if (res.scriptId != null && !res.scriptId.isBlank()) {
+                    inputField.setText(res.scriptId);
+                }
+                titleField.setText(res.title);
+                descriptions = res.descriptions != null ? res.descriptions : new LinkedHashMap<>();
+                versionBox.removeAllItems();
+                List<String> versions = res.versions != null && !res.versions.isEmpty() ? res.versions : List.of("latest");
+                for (String v : versions) versionBox.addItem(v);
+                String targetVer = (editing != null && versions.contains(editing.version)) ? editing.version : "latest";
+                versionBox.setSelectedItem(targetVer);
+                updateDescription();
+                if (keepSavedPath) {
+                    keepSavedPath = false;
+                } else if (res.suggestedPath != null && !res.suggestedPath.isBlank()) {
+                    pathField.setText(res.suggestedPath);
+                }
+                detailsPanel.setVisible(true);
+                getOKAction().setEnabled(true);
+            } finally {
+                updatingUi = false;
+            }
+        }
+
+        private void updateDescription() {
+            String ver = (String) versionBox.getSelectedItem();
+            String raw = ver != null ? descriptions.get(ver) : null;
+            descArea.setText(raw != null && !raw.isBlank() ? raw : "Latest version from Google Apps Script");
+        }
+
+        private void requestSuggestedPath() {
+            if (!loaded) return;
+            String title = titleField.getText().trim();
+            String ver = (String) versionBox.getSelectedItem();
+            if (title.isEmpty()) return;
+            AspmClientService.getInstance().suggestPath(title, ver != null ? ver : "latest")
+                    .thenAccept(path -> {
+                        if (path != null && !path.isBlank()) {
+                            ApplicationManager.getApplication().invokeLater(() -> {
+                                if (!updatingUi) pathField.setText(path);
+                            });
+                        }
+                    });
+        }
+
+        @Override
+        protected void doOKAction() {
+            String id = inputField.getText().trim();
+            String path = pathField.getText().trim();
+            String version = versionBox.getSelectedItem() != null ? versionBox.getSelectedItem().toString() : "latest";
+            if (id.isEmpty() || path.isEmpty()) {
+                showError(ideProject, "Error", "All fields are required.");
+                return;
+            }
+            var fut = (editing != null)
+                    ? AspmClientService.getInstance().editProject(editing.id, editing.path, id, path, version)
+                    : AspmClientService.getInstance().addProject(id, path, version, titleField.getText().trim());
+            fut.thenAccept(r -> ApplicationManager.getApplication().invokeLater(() -> {
+                if (r.ok) {
+                    super.doOKAction();
+                } else {
+                    handleCmdResult(ideProject, "Save Project", r);
+                }
+            }));
+        }
+    }
+
+    // ---- Pick Script Dialog (multiple title search matches) -------------------------------------
+
+    private static final class PickScriptDialog extends DialogWrapper {
+        private final JBList<ScriptMatch> list;
+
+        PickScriptDialog(Project ideProject, List<ScriptMatch> matches) {
+            super(ideProject);
+            this.list = new JBList<>(matches);
+            this.list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            this.list.setSelectedIndex(0);
+            this.list.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (e.getClickCount() == 2 && list.getSelectedValue() != null) {
+                        doOKAction();
+                    }
+                }
+            });
+            setTitle("Choose Project");
+            setOKButtonText("Use Selected");
+            init();
+        }
+
+        ScriptMatch getSelected() {
+            return list.getSelectedValue();
+        }
+
+        @Override
+        protected JComponent createCenterPanel() {
+            JPanel panel = new JPanel(new BorderLayout(6, 6));
+            panel.setPreferredSize(new Dimension(540, 260));
+            panel.add(new JBLabel(list.getItemsCount() + " projects match. Pick the right one:"), BorderLayout.NORTH);
+            panel.add(new JBScrollPane(list), BorderLayout.CENTER);
+            return panel;
+        }
+    }
+
+    // ---- Settings Dialog ------------------------------------------------------------------------
+
+    private static final class SettingsDialog extends DialogWrapper {
+        private final Project ideProject;
+        private final StateSnapshot state;
+        private final JBTextArea preservedArea = new JBTextArea(9, 40);
+        private final JBCheckBox archiveBox = new JBCheckBox("Archive untouched scripts after");
+        private final JBTextField archiveDaysField = new JBTextField(5);
+        private final JBCheckBox deleteBox = new JBCheckBox("Delete from archive list after");
+        private final JBTextField deleteDaysField = new JBTextField(5);
+
+        SettingsDialog(Project ideProject, StateSnapshot state) {
+            super(ideProject);
+            this.ideProject = ideProject;
+            this.state = state;
+            setTitle("ASPM Settings");
+            setOKButtonText("Save");
+
+            SettingsData s = state.settings != null ? state.settings : new SettingsData();
+            preservedArea.setText(String.join("\n", s.preserved != null ? s.preserved : List.of()));
+            preservedArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            archiveBox.setSelected(s.auto_archive_enabled);
+            archiveDaysField.setText(String.valueOf(Math.max(1, s.auto_archive_days)));
+            archiveDaysField.setEnabled(s.auto_archive_enabled);
+            deleteBox.setSelected(s.auto_delete_archived_enabled);
+            deleteDaysField.setText(String.valueOf(Math.max(1, s.auto_delete_archived_days)));
+            deleteDaysField.setEnabled(s.auto_delete_archived_enabled);
+
+            archiveBox.addActionListener(e -> archiveDaysField.setEnabled(archiveBox.isSelected()));
+            deleteBox.addActionListener(e -> deleteDaysField.setEnabled(deleteBox.isSelected()));
+            init();
+        }
+
+        @Override
+        protected JComponent createCenterPanel() {
+            JPanel root = new JPanel(new BorderLayout(8, 10));
+            root.setPreferredSize(new Dimension(460, 340));
+
+            JPanel top = new JPanel(new BorderLayout(4, 4));
+            JBLabel title = new JBLabel("Files/folders to keep on Clone Ulang");
+            title.setFont(title.getFont().deriveFont(Font.BOLD));
+            JBLabel sub = new JBLabel("One per line, relative to the project folder (e.g. .idea, tsconfig.json)");
+            sub.setForeground(JBColor.GRAY);
+            sub.setFont(sub.getFont().deriveFont(11.5f));
+            top.add(title, BorderLayout.NORTH);
+            top.add(sub, BorderLayout.SOUTH);
+            root.add(top, BorderLayout.NORTH);
+
+            root.add(new JBScrollPane(preservedArea), BorderLayout.CENTER);
+
+            JPanel bottom = new JPanel();
+            bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
+
+            JBLabel archTitle = new JBLabel("Auto-Archive");
+            archTitle.setFont(archTitle.getFont().deriveFont(Font.BOLD));
+            archTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+            bottom.add(archTitle);
+
+            JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+            row1.setAlignmentX(Component.LEFT_ALIGNMENT);
+            row1.add(archiveBox);
+            row1.add(archiveDaysField);
+            row1.add(new JBLabel("days"));
+            bottom.add(row1);
+
+            JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+            row2.setAlignmentX(Component.LEFT_ALIGNMENT);
+            row2.add(deleteBox);
+            row2.add(deleteDaysField);
+            row2.add(new JBLabel("days"));
+            bottom.add(row2);
+
+            JBLabel note = new JBLabel("<html>Pinned scripts are excluded. Local folders on disk are never deleted.</html>");
+            note.setForeground(JBColor.GRAY);
+            note.setFont(note.getFont().deriveFont(11.5f));
+            note.setAlignmentX(Component.LEFT_ALIGNMENT);
+            bottom.add(note);
+
+            root.add(bottom, BorderLayout.SOUTH);
+            return root;
+        }
+
+        @Override
+        protected Action[] createLeftSideActions() {
+            return new Action[]{
+                    new AbstractAction("Reset Default") {
+                        @Override
+                        public void actionPerformed(java.awt.event.ActionEvent e) {
+                            List<String> defPreserved = !state.defaultPreserved.isEmpty()
+                                    ? state.defaultPreserved
+                                    : List.of(".idea", ".gitignore", "global.d.ts", "index.d.ts", "tsconfig.json");
+                            preservedArea.setText(String.join("\n", defPreserved));
+                            archiveBox.setSelected(true);
+                            archiveDaysField.setEnabled(true);
+                            archiveDaysField.setText(String.valueOf(state.defaultAutoArchiveDays));
+                            deleteBox.setSelected(true);
+                            deleteDaysField.setEnabled(true);
+                            deleteDaysField.setText(String.valueOf(state.defaultArchiveDeleteDays));
+                        }
+                    }
+            };
+        }
+
+        @Override
+        protected void doOKAction() {
+            int archiveDays;
+            try {
+                archiveDays = Integer.parseInt(archiveDaysField.getText().trim());
+                if (archiveBox.isSelected() && archiveDays < 1) throw new NumberFormatException();
+            } catch (NumberFormatException ex) {
+                if (archiveBox.isSelected()) {
+                    showError(ideProject, "Error", "Auto-archive duration must be a whole number of at least 1 day.");
+                    return;
+                }
+                archiveDays = Math.max(1, state.settings.auto_archive_days);
+            }
+
+            int deleteDays;
+            try {
+                deleteDays = Integer.parseInt(deleteDaysField.getText().trim());
+                if (deleteBox.isSelected() && deleteDays < 1) throw new NumberFormatException();
+            } catch (NumberFormatException ex) {
+                if (deleteBox.isSelected()) {
+                    showError(ideProject, "Error", "Auto-delete archive duration must be a whole number of at least 1 day.");
+                    return;
+                }
+                deleteDays = Math.max(1, state.settings.auto_delete_archived_days);
+            }
+
+            SettingsData next = new SettingsData();
+            next.preserved = new ArrayList<>(Arrays.asList(preservedArea.getText().split("\\R")));
+            next.auto_archive_enabled = archiveBox.isSelected();
+            next.auto_archive_days = Math.max(1, archiveDays);
+            next.auto_delete_archived_enabled = deleteBox.isSelected();
+            next.auto_delete_archived_days = Math.max(1, deleteDays);
+
+            AspmClientService.getInstance().saveSettings(next)
+                    .thenAccept(r -> ApplicationManager.getApplication().invokeLater(() -> {
+                        if (r.ok) {
+                            super.doOKAction();
+                        } else {
+                            handleCmdResult(ideProject, "Settings Error", r);
+                        }
+                    }));
+        }
+    }
+
+    // ---- Push Prompt Dialog ---------------------------------------------------------------------
+
+    private static final class PushPromptDialog extends DialogWrapper {
+        private final PushPromptData prompt;
+
+        PushPromptDialog(Project ideProject, PushPromptData prompt) {
+            super(ideProject);
+            this.prompt = prompt;
+            setTitle(prompt.title != null && !prompt.title.isBlank() ? prompt.title : "ASPM Push Prompt");
+            switch (prompt.kind != null ? prompt.kind : "") {
+                case "manifest_overwrite" -> {
+                    setOKButtonText("Push & Overwrite");
+                    setCancelButtonText("Skip Push");
+                }
+                case "login" -> {
+                    setOKButtonText("Login");
+                    setCancelButtonText("Cancel");
+                }
+                case "enable_api" -> {
+                    setOKButtonText("Retry Push");
+                    setCancelButtonText("Cancel");
+                }
+                default -> {
+                    setOKButtonText("Yes");
+                    setCancelButtonText("Cancel");
+                }
+            }
+            init();
+        }
+
+        @Override
+        protected JComponent createCenterPanel() {
+            JPanel panel = new JPanel();
+            panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+            panel.setPreferredSize(new Dimension(440, 120));
+
+            JBLabel name = new JBLabel(prompt.name);
+            name.setFont(name.getFont().deriveFont(Font.BOLD));
+            name.setAlignmentX(Component.LEFT_ALIGNMENT);
+            panel.add(name);
+            panel.add(Box.createVerticalStrut(6));
+
+            JBLabel q = new JBLabel("<html>" + escapeHtml(prompt.question).replace("\n", "<br/>") + "</html>");
+            q.setAlignmentX(Component.LEFT_ALIGNMENT);
+            panel.add(q);
+
+            if (prompt.url != null && !prompt.url.isBlank()) {
+                panel.add(Box.createVerticalStrut(8));
+                JButton link = new JButton("Open Apps Script Settings (" + prompt.url + ")");
+                link.setAlignmentX(Component.LEFT_ALIGNMENT);
+                link.addActionListener(e -> BrowserUtil.browse(prompt.url));
+                panel.add(link);
+            }
+            return panel;
+        }
+
+        @Override
+        protected void doOKAction() {
+            AspmClientService.getInstance().answerPushPrompt(true);
+            super.doOKAction();
+        }
+
+        @Override
+        public void doCancelAction() {
+            AspmClientService.getInstance().answerPushPrompt(false);
+            super.doCancelAction();
+        }
+    }
+
+    private static GridBagConstraints gbc() {
+        GridBagConstraints g = new GridBagConstraints();
+        g.insets = new Insets(4, 4, 4, 4);
+        g.anchor = GridBagConstraints.WEST;
+        return g;
+    }
+
+    private static DocumentListener simpleDocListener(Runnable r) {
+        return new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { r.run(); }
+            @Override public void removeUpdate(DocumentEvent e) { r.run(); }
+            @Override public void changedUpdate(DocumentEvent e) { r.run(); }
+        };
+    }
+
+    private static String escapeHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+}
