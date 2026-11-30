@@ -42,6 +42,9 @@ Write-Host "Using javac:    $Javac"
 $LibDir = Join-Path $WebStormDir "lib"
 $Jars = Get-ChildItem $LibDir -Filter "*.jar" | ForEach-Object { $_.FullName }
 if (-not $Jars) { throw "No platform JARs found in $LibDir" }
+$JsLibDir = Join-Path $WebStormDir "plugins\javascript-plugin\lib"
+if (-not (Test-Path $JsLibDir)) { throw "JavaScript plugin JARs not found in $JsLibDir" }
+$Jars = @($Jars) + (Get-ChildItem $JsLibDir -Filter "*.jar" -Recurse | ForEach-Object { $_.FullName })
 $Classpath = $Jars -join ";"
 
 # --- Clean & compile ---

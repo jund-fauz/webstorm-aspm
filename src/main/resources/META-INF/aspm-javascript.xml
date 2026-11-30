@@ -1,0 +1,7 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- Also covers TypeScript, a dialect of JavaScript -->
+        <codeInsight.lineMarkerProvider language="JavaScript"
+                                        implementationClass="com.jundfauz.aspm.AspmRunLineMarkerProvider"/>
+    </extensions>
+</idea-plugin>
