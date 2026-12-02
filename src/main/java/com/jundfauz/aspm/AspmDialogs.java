@@ -154,6 +154,7 @@ public final class AspmDialogs {
         private final JBLabel hintLabel = new JBLabel();
         private final DefaultListModel<FunctionEntry> listModel = new DefaultListModel<>();
         private final JBList<FunctionEntry> fnList = new JBList<>(listModel);
+        private final JBCheckBox pushBox = new JBCheckBox("Push local code first (save & clasp push)", true);
         private final JBCheckBox reloadBox = new JBCheckBox("Reload the editor tab first (picks up pushed code)", true);
 
         RunFunctionDialog(Project ideProject, ProjectItem item, List<FunctionEntry> functions) {
@@ -166,6 +167,13 @@ public final class AspmDialogs {
             if (!functions.isEmpty()) {
                 nameField.setText(functions.get(0).name);
             }
+            reloadBox.setEnabled(false);
+            reloadBox.setToolTipText("Always reloaded when pushing before run");
+            pushBox.addActionListener(e -> {
+                boolean push = pushBox.isSelected();
+                if (push) reloadBox.setSelected(true);
+                reloadBox.setEnabled(!push);
+            });
             init();
             refreshList();
         }
@@ -212,7 +220,13 @@ public final class AspmDialogs {
                 panel.add(empty, BorderLayout.CENTER);
             }
 
-            panel.add(reloadBox, BorderLayout.SOUTH);
+            JPanel options = new JPanel();
+            options.setLayout(new BoxLayout(options, BoxLayout.Y_AXIS));
+            pushBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+            reloadBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+            options.add(pushBox);
+            options.add(reloadBox);
+            panel.add(options, BorderLayout.SOUTH);
 
             nameField.getDocument().addDocumentListener(simpleDocListener(this::refreshList));
             return panel;
@@ -246,9 +260,10 @@ public final class AspmDialogs {
                     .map(f -> f.file)
                     .findFirst()
                     .orElse("");
-            boolean reload = reloadBox.isSelected();
+            boolean pushFirst = pushBox.isSelected();
+            boolean reload = pushFirst || reloadBox.isSelected();
             super.doOKAction();
-            AspmClientService.getInstance().sendRun(item, fnName, hint, reload)
+            AspmClientService.getInstance().sendRun(item, fnName, hint, reload, pushFirst)
                     .thenAccept(r -> handleCmdResult(ideProject, "Run Error", r));
         }
     }

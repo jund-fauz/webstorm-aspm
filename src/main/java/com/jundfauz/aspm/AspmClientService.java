@@ -177,14 +177,21 @@ public final class AspmClientService implements Disposable {
         });
     }
 
-    public CompletableFuture<CmdResult> sendRun(ProjectItem p, String functionName, String fileHint, boolean reload) {
+    public CompletableFuture<CmdResult> sendRun(ProjectItem p, String functionName, String fileHint, boolean reload, boolean pushFirst) {
+        if (pushFirst) {
+            // Save all open WebStorm documents before ASPM executes clasp push
+            ApplicationManager.getApplication().invokeAndWait(() ->
+                    FileDocumentManager.getInstance().saveAllDocuments()
+            );
+        }
         JsonObject req = new JsonObject();
         req.addProperty("cmd", "run");
         req.addProperty("id", p.id);
         req.addProperty("path", p.path);
         req.addProperty("functionName", functionName);
         req.addProperty("fileHint", fileHint != null ? fileHint : "");
-        req.addProperty("reload", reload);
+        req.addProperty("reload", reload || pushFirst);
+        req.addProperty("pushFirst", pushFirst);
         return sendCmd(req);
     }
 

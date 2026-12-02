@@ -55,7 +55,7 @@ public final class AspmRunLineMarkerProvider extends LineMarkerProviderDescripto
 
         String rootPath = root.getPath();
         String fileHint = relative.substring(0, relative.lastIndexOf('.'));
-        String label = "Run '" + name + "' in Apps Script";
+        String label = "Push & Run '" + name + "' in Apps Script";
         return new LineMarkerInfo<>(
                 element,
                 element.getTextRange(),

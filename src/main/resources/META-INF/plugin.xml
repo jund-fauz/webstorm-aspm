@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.3.0</version>
+    <version>1.4.0</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
         Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app,

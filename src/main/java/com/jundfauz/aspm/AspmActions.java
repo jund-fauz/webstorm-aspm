@@ -54,7 +54,7 @@ public final class AspmActions {
         // Progress and execution logs show up in the tool window
         ToolWindow toolWindow = ToolWindowManager.getInstance(project).getToolWindow("ASPM");
         if (toolWindow != null) toolWindow.show();
-        svc.sendRun(item, functionName, fileHint, true)
+        svc.sendRun(item, functionName, fileHint, true, true)
                 .thenAccept(r -> AspmDialogs.handleCmdResult(project, "Run Error", r));
     }
 
