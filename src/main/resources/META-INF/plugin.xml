@@ -1,12 +1,12 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
         Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app,
         which must be installed and running.<br/>
-        Run Push, Run in Chrome, Clone Ulang, Pin, Archive/Restore, Add/Edit/Delete Project, edit
+        Run Push, Run in Chrome, Stop a running function, Clone Ulang, Pin, Archive/Restore, Add/Edit/Delete Project, edit
         .claspignore, and change Settings directly from WebStorm without duplicating any logic — all commands
         execute in the single running ASPM Windows service.<br/>
         A run icon beside each global function of a clasp project runs it in the Apps Script editor.
@@ -37,6 +37,10 @@
                     class="com.jundfauz.aspm.AspmActions$RunCurrentAction"
                     text="Run Function in Chrome..."
                     description="Run an Apps Script function in Chrome via ASPM"/>
+            <action id="Aspm.StopCurrent"
+                    class="com.jundfauz.aspm.AspmActions$StopCurrentAction"
+                    text="Stop Running Function"
+                    description="Stop the Apps Script function running in Chrome via ASPM"/>
             <action id="Aspm.CloneCurrent"
                     class="com.jundfauz.aspm.AspmActions$CloneCurrentAction"
                     text="Clone Ulang Current Project"

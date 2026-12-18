@@ -52,6 +52,9 @@ public final class AspmModels {
         public List<ProjectItem> projects = new ArrayList<>();
         public SettingsData settings = new SettingsData();
         public List<String> cloning = new ArrayList<>();
+        /** Script ids with a function running in Chrome, and those already asked to stop */
+        public List<String> running = new ArrayList<>();
+        public List<String> stopping = new ArrayList<>();
         public int chromeCount = 0;
         public String bridgeStatus = "Chrome: not connected";
         public String defaultDir = "";

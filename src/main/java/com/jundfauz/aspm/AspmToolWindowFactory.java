@@ -235,13 +235,16 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             } else if (current.archived) {
                 listContainer.add(buildArchivedCard(current));
             } else {
-                listContainer.add(buildActiveCard(current, cloning.contains(current.path)));
+                List<String> stopping = state.stopping != null ? state.stopping : List.of();
+                boolean running = state.running != null && state.running.contains(current.id);
+                listContainer.add(buildActiveCard(current, cloning.contains(current.path),
+                        running, stopping.contains(current.id)));
             }
 
             listContainer.add(Box.createVerticalGlue());
         }
 
-        private JPanel buildActiveCard(ProjectItem p, boolean isCloning) {
+        private JPanel buildActiveCard(ProjectItem p, boolean isCloning, boolean isRunning, boolean isStopping) {
             JBLabel nameLbl = new JBLabel(p.displayName());
             nameLbl.setFont(nameLbl.getFont().deriveFont(Font.BOLD));
             nameLbl.setToolTipText(p.path);
@@ -266,8 +269,17 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             pushBtn.addActionListener(e -> client.sendPush(p)
                     .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Push Error", r)));
 
-            JButton runBtn = compactButton("Run");
+            JButton runBtn = compactButton(isRunning ? "Running..." : "Run");
             runBtn.addActionListener(e -> AspmDialogs.showRunDialog(ideProject, p));
+
+            JButton stopBtn = compactButton(isStopping ? "Stopping..." : "Stop");
+            stopBtn.setForeground(ERR_RED);
+            stopBtn.setEnabled(!isStopping);
+            stopBtn.setToolTipText(isRunning
+                    ? "Stop the running function"
+                    : "Stop a function running in this project's editor tab in Chrome");
+            stopBtn.addActionListener(e -> client.sendStop(p)
+                    .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Stop Error", r)));
 
             JButton editBtn = compactButton("Edit");
             editBtn.addActionListener(e -> AspmDialogs.showAddOrEditDialog(ideProject, p));
@@ -288,7 +300,7 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             delBtn.addActionListener(e -> AspmDialogs.confirmAndDelete(ideProject, p));
 
             JPanel card = AspmUi.projectCard(nameLbl,
-                    pinBtn, cloneBtn, pushBtn, runBtn,
+                    pinBtn, cloneBtn, pushBtn, runBtn, stopBtn,
                     editBtn, ignoreBtn, archiveBtn, delBtn);
             card.setBorder(cardBorder());
             card.setBackground(CURRENT_BG);

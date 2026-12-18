@@ -104,6 +104,21 @@ public final class AspmActions {
         }
     }
 
+    public static final class StopCurrentAction extends AnAction implements DumbAware {
+        @Override
+        public @NotNull ActionUpdateThread getActionUpdateThread() {
+            return ActionUpdateThread.BGT;
+        }
+
+        @Override
+        public void actionPerformed(@NotNull AnActionEvent e) {
+            ProjectItem item = requireCurrentProject(e);
+            if (item == null) return;
+            AspmClientService.getInstance().sendStop(item)
+                    .thenAccept(r -> AspmDialogs.handleCmdResult(e.getProject(), "Stop Error", r));
+        }
+    }
+
     public static final class CloneCurrentAction extends AnAction implements DumbAware {
         @Override
         public @NotNull ActionUpdateThread getActionUpdateThread() {

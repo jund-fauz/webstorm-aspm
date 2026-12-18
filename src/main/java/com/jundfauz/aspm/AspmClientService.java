@@ -195,6 +195,15 @@ public final class AspmClientService implements Disposable {
         return sendCmd(req);
     }
 
+    /** Stops the function running in Chrome for this project (or presses Stop in its open editor tab). */
+    public CompletableFuture<CmdResult> sendStop(ProjectItem p) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "stop");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req);
+    }
+
     public CompletableFuture<CmdResult> sendTogglePin(ProjectItem p) {
         JsonObject req = new JsonObject();
         req.addProperty("cmd", "toggle_pin");
@@ -455,6 +464,8 @@ public final class AspmClientService implements Disposable {
                     if (snap.projects == null) snap.projects = new ArrayList<>();
                     if (snap.settings == null) snap.settings = new SettingsData();
                     if (snap.cloning == null) snap.cloning = new ArrayList<>();
+                    if (snap.running == null) snap.running = new ArrayList<>();
+                    if (snap.stopping == null) snap.stopping = new ArrayList<>();
                     if (snap.defaultPreserved == null) snap.defaultPreserved = new ArrayList<>();
                     latestState = snap;
                     notifyListeners(l -> l.onStateUpdated(snap));
