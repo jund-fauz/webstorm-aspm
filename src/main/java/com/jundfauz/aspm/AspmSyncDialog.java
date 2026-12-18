@@ -269,7 +269,7 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
             text += " No sync base yet: Pull or Push once to enable Merge, Stash and Discard.";
         }
         if (!AspmCompat.appHas(client.getState(), AspmCompat.MERGE_TOOL)) {
-            text += " Update ASPM to " + AspmCompat.sinceApp(AspmCompat.MERGE_TOOL)
+            text += " Update ASPM to " + AspmCompat.sinceAppText(client.getState(), AspmCompat.MERGE_TOOL)
                     + " or newer for the 3-way merge tool and Abort Merge.";
         }
         setStatus(text, false);

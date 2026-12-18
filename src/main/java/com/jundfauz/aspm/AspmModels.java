@@ -63,8 +63,12 @@ public final class AspmModels {
         public int defaultArchiveDeleteDays = 30;
         /** Version handshake (null from ASPM before 2.8.0); see AspmCompat */
         public String appVersion = null;
+        /** The app's Microsoft Store version (null unless it is a Store build) */
+        public String appPublicVersion = null;
         public List<String> features = null;
         public String minPluginVersion = null;
+        /** First Marketplace release of minPluginVersion (null: not known yet) */
+        public String minPluginPublicVersion = null;
     }
 
     public static final class PushPromptData {

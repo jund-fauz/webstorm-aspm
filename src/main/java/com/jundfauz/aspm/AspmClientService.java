@@ -478,11 +478,14 @@ public final class AspmClientService implements Disposable {
         if (disposed.get() || connected || !connecting.compareAndSet(false, true)) {
             return;
         }
-        httpClient.newWebSocketBuilder()
+        WebSocket.Builder builder = httpClient.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
                 .header("X-ASPM-Client", "webstorm")
-                .header("X-ASPM-Client-Version", AspmCompat.pluginVersion())
-                .buildAsync(URI.create(WS_URL), new WsListener())
+                .header("X-ASPM-Client-Version", AspmCompat.pluginVersion());
+        if (AspmCompat.pluginPublicVersion() != null) {
+            builder.header("X-ASPM-Client-Public-Version", AspmCompat.pluginPublicVersion());
+        }
+        builder.buildAsync(URI.create(WS_URL), new WsListener())
                 .whenComplete((ws, err) -> {
                     connecting.set(false);
                     if (err != null || ws == null || disposed.get()) {

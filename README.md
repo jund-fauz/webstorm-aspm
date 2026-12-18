@@ -38,7 +38,11 @@ Requires WebStorm installed (uses its bundled JBR `javac` and platform JARs; no 
 .\build.ps1
 ```
 
-Output: `dist\aspm-webstorm-plugin-<version>.zip`
+Output:
+
+- `dist\aspm-webstorm-plugin-<version>.zip`: local install (version from `plugin.xml`)
+- `dist\aspm-webstorm-plugin-<public>-marketplace.zip`: JetBrains Marketplace upload (version from `PUBLIC_VERSION`,
+  which only moves when a release is uploaded)
 
 ## Install in WebStorm
 

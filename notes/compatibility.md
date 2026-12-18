@@ -2,14 +2,24 @@
 
 Catatan lengkap + checklist ada di repo app: `main-aspm/notes/compatibility.md`. Ringkasnya:
 
-- Plugin mengirim versinya di header `X-ASPM-Client-Version`; app mengirim `appVersion`,
-  `features` dan `minPluginVersion` di payload `state`.
+- **Dua versi**: private = `<version>` di `plugin.xml`, naik di setiap perubahan; publik =
+  `PUBLIC_VERSION`, versi untuk upload JetBrains Marketplace berikutnya, jadi tidak lompat.
+  `build.ps1` membuat dua zip dari satu compile: `aspm-webstorm-plugin-<private>.zip` (install
+  lokal) dan `aspm-webstorm-plugin-<publik>-marketplace.zip` (upload; `plugin.xml` berisi versi
+  publik). Keduanya membawa `build.properties` (versi private + publik) yang dibaca `AspmCompat`.
+- Plugin mengirim versi private di header `X-ASPM-Client-Version`, dan di build Marketplace juga
+  `X-ASPM-Client-Public-Version`. App mengirim `appVersion`, `appPublicVersion`, `features`,
+  `minPluginVersion` dan `minPluginPublicVersion` di payload `state`.
+- Perbandingan selalu memakai versi private. Pesan peringatan menyebut versi publik kalau sisi yang
+  dimaksud adalah build store (atau terlalu tua untuk menyebut versinya).
 - `AspmCompat.java` adalah sumber kebenaran di sisi plugin:
-  - `MIN_APP_VERSION`: app tertua yang punya semua fitur yang dipakai plugin.
+  - `MIN_APP`: app tertua yang punya semua fitur yang dipakai plugin (private + rilis Microsoft
+    Store pertama yang memuatnya).
   - Konstanta nama fitur (`DIFF`, `PULL`, ...) harus sama dengan `APP_FEATURES` di app.
-  - `sinceApp(feature)`: versi app pertama yang melaporkan fitur itu (untuk pesan update).
+  - `sinceApp(feature)`: versi app pertama yang melaporkan fitur itu, juga berpasangan.
 - **Setiap fitur baru yang butuh app baru**: tambah konstanta fitur, nonaktifkan tombol/action
   dengan `AspmCompat.missingFeatureMessage(...)` kalau app belum punya, dan jangan biarkan user
   hanya melihat "Unknown command."
 - Plugin terlalu tua / app terlalu tua → banner di tool window + balon sekali per sesi IDE.
-- Bump versi di `plugin.xml`, dan perbarui tabel riwayat di catatan app.
+- Bump versi di `plugin.xml`, dan perbarui tabel riwayat di catatan app. Setelah upload ke
+  Marketplace, catat di tabel "Rilis publik" di catatan app dan naikkan `PUBLIC_VERSION`.

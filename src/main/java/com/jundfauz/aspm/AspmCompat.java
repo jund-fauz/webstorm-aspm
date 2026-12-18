@@ -5,22 +5,32 @@ import com.intellij.ide.plugins.PluginManagerCore;
 import com.intellij.openapi.extensions.PluginId;
 import com.jundfauz.aspm.AspmModels.StateSnapshot;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Properties;
 
 /**
  * Version handshake with the ASPM desktop app. The app, this plugin and the Chrome extension ship
  * separately, so either side can be too old for a feature: the app sends its version, the features
  * it offers and the oldest plugin it supports; this plugin sends its own version in the
  * {@code X-ASPM-Client-Version} header. See notes/compatibility.md before adding a feature.
+ *
+ * <p>Every side has a private (build) version, bumped on every change and used for comparisons,
+ * and a public version, the one its store shows. Only store builds carry a public version, and a
+ * warning about a store build names public versions, so the user sees a number the store offers.
  */
 final class AspmCompat {
     private AspmCompat() {}
 
     static final String PLUGIN_ID = "com.jundfauz.aspm";
 
+    /** A minimum version: private, and the first public (store) release with it (null: unknown). */
+    record Req(String version, String publicVersion) {}
+
     /** Oldest ASPM app with every feature this plugin uses (the first that reports its features). */
-    static final String MIN_APP_VERSION = "2.8.0";
+    static final Req MIN_APP = new Req("2.8.0", "2.4.0");
 
     /** App features, as listed in the state payload's {@code features}. */
     static final String DIFF = "diff";     // Diff dialog: diff, merge, stash, stash_pop, stash_drop, discard
@@ -31,19 +41,67 @@ final class AspmCompat {
     /**
      * First app version that reports {@code feature}, for the "update the app" message. Diff, Pull
      * and the sync prompts came in 2.7.0, but only 2.8.0 reports features, so that is what counts.
-     * Add a case when a feature arrives in a later app version.
+     * Add a case (with the first Microsoft Store release that has it) when a feature arrives in a
+     * later app version.
      */
-    static String sinceApp(String feature) {
+    static Req sinceApp(String feature) {
         return switch (feature) {
-            case MERGE_TOOL -> "2.9.0";
-            default -> MIN_APP_VERSION;
+            case MERGE_TOOL -> new Req("2.9.0", "2.4.0");
+            default -> MIN_APP;
         };
     }
 
-    /** This plugin's version, from plugin.xml. */
+    /** {@link #sinceApp} as the user should read it for the connected app. */
+    static String sinceAppText(StateSnapshot state, String feature) {
+        return appMinText(state, sinceApp(feature));
+    }
+
+    /** build.properties, written by build.ps1: this build's private and public version. */
+    private static final Properties BUILD = loadBuild();
+
+    private static Properties loadBuild() {
+        Properties p = new Properties();
+        try (InputStream in = AspmCompat.class.getResourceAsStream("build.properties")) {
+            if (in != null) p.load(in);
+        } catch (IOException ignored) {
+        }
+        return p;
+    }
+
+    /** This plugin's private version (a Marketplace build's plugin.xml holds its public one). */
     static String pluginVersion() {
+        String v = BUILD.getProperty("version", "").trim();
+        if (!v.isEmpty()) return v;
         IdeaPluginDescriptor d = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID));
         return d != null && d.getVersion() != null ? d.getVersion() : "0";
+    }
+
+    /** This plugin's public version in a JetBrains Marketplace build, else null. */
+    static String pluginPublicVersion() {
+        String v = BUILD.getProperty("publicVersion", "").trim();
+        return v.isEmpty() ? null : v;
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /**
+     * A minimum app version as the user should read it: the Microsoft Store version for a Store
+     * build of the app, or for an app too old to say what it is (most likely from the Store).
+     */
+    private static String appMinText(StateSnapshot state, Req min) {
+        String appPublic = state != null ? blankToNull(state.appPublicVersion) : null;
+        boolean fromStore = appPublic != null || state == null || blankToNull(state.appVersion) == null;
+        if (!fromStore) return min.version();
+        return min.publicVersion() != null ? min.publicVersion() : "the latest release";
+    }
+
+    /** The connected app's version as the user should read it, or null when it didn't say. */
+    private static String appVersionText(StateSnapshot state) {
+        if (state == null) return null;
+        String pub = blankToNull(state.appPublicVersion);
+        return pub != null ? pub : blankToNull(state.appVersion);
     }
 
     /** True when {@code version} is older than {@code min}; a missing version counts as older. */
@@ -78,24 +136,34 @@ final class AspmCompat {
     /** Why a feature can't be used with the connected app, or null when it can. */
     static String missingFeatureMessage(StateSnapshot state, String feature, String what) {
         if (appHas(state, feature)) return null;
-        return what + " needs ASPM desktop app " + sinceApp(feature) + " or newer"
-                + (state != null && state.appVersion != null ? " (running " + state.appVersion + ")" : "")
+        String running = appVersionText(state);
+        return what + " needs ASPM desktop app " + sinceAppText(state, feature) + " or newer"
+                + (running != null ? " (running " + running + ")" : "")
                 + ". Update ASPM from the Microsoft Store.";
     }
 
     /** Warning when the app is older than this plugin needs, or null. */
     static String appWarning(StateSnapshot state) {
-        String have = state != null ? state.appVersion : null;
-        if (!isOlder(have, MIN_APP_VERSION)) return null;
-        return "ASPM desktop app " + (have != null ? have : "(older than 2.8.0)")
-                + " is older than this plugin needs (" + MIN_APP_VERSION + "). Update it to use every feature.";
+        if (!isOlder(state != null ? state.appVersion : null, MIN_APP.version())) return null;
+        String have = appVersionText(state);
+        return "ASPM desktop app " + (have != null ? have : "(an older version)")
+                + " is older than this plugin needs (" + appMinText(state, MIN_APP) + ")."
+                + " Update it from the Microsoft Store to use every feature.";
     }
 
     /** Warning when this plugin is older than the app needs, or null. */
     static String pluginWarning(StateSnapshot state) {
         String min = state != null ? state.minPluginVersion : null;
         if (min == null || !isOlder(pluginVersion(), min)) return null;
-        return "This ASPM plugin (" + pluginVersion() + ") is older than ASPM " + state.appVersion
-                + " needs (" + min + "). Update it in Settings > Plugins.";
+        String have = pluginVersion(), need = min;
+        String pub = pluginPublicVersion();
+        if (pub != null) {
+            // A Marketplace build: name Marketplace versions
+            String minPublic = blankToNull(state.minPluginPublicVersion);
+            have = pub;
+            need = minPublic != null ? minPublic : "the latest release";
+        }
+        return "This ASPM plugin (" + have + ") is older than ASPM " + appVersionText(state)
+                + " needs (" + need + "). Update it in Settings > Plugins.";
     }
 }
