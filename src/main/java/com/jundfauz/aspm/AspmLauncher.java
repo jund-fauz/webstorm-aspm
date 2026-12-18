@@ -1,5 +1,6 @@
 package com.jundfauz.aspm;
 
+import com.intellij.ide.BrowserUtil;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileChooser.FileChooser;
@@ -22,8 +23,14 @@ import java.util.concurrent.TimeUnit;
 public final class AspmLauncher {
     private static final String PROP_EXE_PATH = "com.jundfauz.aspm.exePath";
     private static final String MSIX_APP_ID = "shell:AppsFolder\\JundFauz.ASPM_xaz89ks5nhb3m!ASPM";
+    /** Microsoft Store page of the ASPM desktop app (Store ID 9P116KDPH87J). */
+    public static final String STORE_URL = "https://apps.microsoft.com/detail/9P116KDPH87J";
 
     private AspmLauncher() {}
+
+    public static void openStore() {
+        BrowserUtil.browse(STORE_URL);
+    }
 
     public static void launch(Project project) {
         ApplicationManager.getApplication().executeOnPooledThread(() -> {
@@ -55,18 +62,21 @@ public final class AspmLauncher {
                 return;
             }
 
-            // 5. Ask user to locate aspm.exe once
+            // 5. Not installed (or not found): offer the Microsoft Store, or locate aspm.exe once
             ApplicationManager.getApplication().invokeLater(() -> {
-                int choice = Messages.showYesNoDialog(
+                int choice = Messages.showYesNoCancelDialog(
                         project,
-                        "Could not automatically find the ASPM Windows app (MSIX or aspm.exe).\n"
-                                + "Would you like to locate aspm.exe manually?",
+                        "Could not find the ASPM Windows app (MSIX or aspm.exe).\n"
+                                + "Install it from the Microsoft Store, or locate aspm.exe if you already have it.",
                         "Open ASPM",
+                        "Get from Microsoft Store",
                         "Locate aspm.exe...",
                         "Cancel",
                         Messages.getQuestionIcon()
                 );
                 if (choice == Messages.YES) {
+                    openStore();
+                } else if (choice == Messages.NO) {
                     Path picked = chooseExePath(project);
                     if (picked != null) {
                         spawnExe(picked.toString());

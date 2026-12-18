@@ -152,7 +152,7 @@ public final class AspmClientService implements Disposable {
         req.addProperty("id", p.id);
         req.addProperty("path", p.path);
         return sendCmd(req).thenCompose(result -> {
-            // ASPM before 2.5.0 only knows the old name
+            // ASPM before 2.7.0 only knows the old name
             if (!result.ok && "Unknown command.".equals(result.error)) {
                 JsonObject old = new JsonObject();
                 old.addProperty("cmd", "clone");
@@ -176,7 +176,7 @@ public final class AspmClientService implements Disposable {
                 String error = str(resp, "error");
                 DiffData d = new DiffData();
                 d.error = "Unknown command.".equals(error)
-                        ? "Update the ASPM desktop app to 2.5.0 or newer to use Diff."
+                        ? "Update the ASPM desktop app to 2.7.0 or newer to use Diff."
                         : error;
                 return d;
             }

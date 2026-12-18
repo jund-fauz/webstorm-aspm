@@ -8,6 +8,7 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.ui.JBColor;
+import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.content.Content;
@@ -204,6 +205,12 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
                 msg.setForeground(JBColor.GRAY);
                 msg.setAlignmentX(Component.LEFT_ALIGNMENT);
                 offline.add(msg);
+
+                ActionLink store = new ActionLink("Don't have ASPM yet? Get it from the Microsoft Store",
+                        (java.awt.event.ActionListener) e -> AspmLauncher.openStore());
+                store.setBorder(JBUI.Borders.emptyTop(8));
+                store.setAlignmentX(Component.LEFT_ALIGNMENT);
+                offline.add(store);
                 listContainer.add(offline);
                 return;
             }
