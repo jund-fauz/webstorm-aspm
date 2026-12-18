@@ -474,6 +474,7 @@ public final class AspmClientService implements Disposable {
         httpClient.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
                 .header("X-ASPM-Client", "webstorm")
+                .header("X-ASPM-Client-Version", AspmCompat.pluginVersion())
                 .buildAsync(URI.create(WS_URL), new WsListener())
                 .whenComplete((ws, err) -> {
                     connecting.set(false);
@@ -538,6 +539,7 @@ public final class AspmClientService implements Disposable {
                     if (snap.stopping == null) snap.stopping = new ArrayList<>();
                     if (snap.defaultPreserved == null) snap.defaultPreserved = new ArrayList<>();
                     latestState = snap;
+                    warnVersionOnce(snap);
                     notifyListeners(l -> l.onStateUpdated(snap));
                 }
             }
@@ -598,6 +600,21 @@ public final class AspmClientService implements Disposable {
                 );
             }
             default -> {}
+        }
+    }
+
+    private final java.util.Set<String> versionWarnings = ConcurrentHashMap.newKeySet();
+
+    /** One balloon per IDE session for each outdated app/plugin combination; the tool window keeps a banner. */
+    private void warnVersionOnce(StateSnapshot snap) {
+        for (String warning : new String[]{AspmCompat.pluginWarning(snap), AspmCompat.appWarning(snap)}) {
+            if (warning == null || !versionWarnings.add(warning)) continue;
+            ApplicationManager.getApplication().invokeLater(() ->
+                    NotificationGroupManager.getInstance()
+                            .getNotificationGroup("ASPM Notifications")
+                            .createNotification("ASPM update needed", warning, NotificationType.WARNING)
+                            .notify(null)
+            );
         }
     }
 

@@ -59,8 +59,14 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
     private boolean busy = false;
 
     static void show(Project ideProject, ProjectItem item) {
-        if (!AspmClientService.getInstance().isConnected()) {
+        AspmClientService svc = AspmClientService.getInstance();
+        if (!svc.isConnected()) {
             AspmDialogs.showError(ideProject, "ASPM Not Running", "Open the ASPM desktop app first.");
+            return;
+        }
+        String missing = AspmCompat.missingFeatureMessage(svc.getState(), AspmCompat.DIFF, "Diff");
+        if (missing != null) {
+            AspmDialogs.showError(ideProject, "Update ASPM", missing);
             return;
         }
         new AspmSyncDialog(ideProject, item).show();

@@ -58,6 +58,12 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
         private final JBLabel promptLabel = new JBLabel();
         private final JButton promptAnswerBtn = new JButton("Answer Prompt...");
 
+        private final JPanel compatBanner = new JPanel(new BorderLayout(8, 0));
+        private final JBLabel compatLabel = new JBLabel();
+        private final JPanel compatButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        private final JButton compatUpdateAppBtn = new JButton("Update ASPM...");
+        private final JButton compatUpdatePluginBtn = new JButton("Update Plugin...");
+
         private final JPanel listContainer = new AspmUi.WidthTrackingPanel();
         private final JTextArea logArea = new JTextArea();
 
@@ -114,6 +120,22 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             promptBanner.add(promptAnswerBtn, BorderLayout.EAST);
             promptBanner.setVisible(false);
             header.add(promptBanner);
+
+            // Version mismatch banner (app or plugin too old for some features)
+            compatBanner.setBackground(PROMPT_BG);
+            compatBanner.setOpaque(true);
+            compatBanner.setBorder(JBUI.Borders.empty(6, 8));
+            compatBanner.setAlignmentX(Component.LEFT_ALIGNMENT);
+            compatBanner.add(compatLabel, BorderLayout.CENTER);
+            compatButtons.setOpaque(false);
+            compatUpdateAppBtn.addActionListener(e -> AspmLauncher.openStore());
+            compatUpdatePluginBtn.addActionListener(e ->
+                    com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(ideProject, "Plugins"));
+            compatButtons.add(compatUpdateAppBtn);
+            compatButtons.add(compatUpdatePluginBtn);
+            compatBanner.add(compatButtons, BorderLayout.EAST);
+            compatBanner.setVisible(false);
+            header.add(compatBanner);
 
             add(header, BorderLayout.NORTH);
 
@@ -184,6 +206,19 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
                 promptBanner.setVisible(true);
             } else {
                 promptBanner.setVisible(false);
+            }
+
+            String appWarning = connected ? AspmCompat.appWarning(state) : null;
+            String pluginWarning = connected ? AspmCompat.pluginWarning(state) : null;
+            if (appWarning != null || pluginWarning != null) {
+                String text = String.join("<br/>", java.util.stream.Stream.of(pluginWarning, appWarning)
+                        .filter(java.util.Objects::nonNull).toList());
+                compatLabel.setText("<html>" + text + "</html>");
+                compatUpdateAppBtn.setVisible(appWarning != null);
+                compatUpdatePluginBtn.setVisible(pluginWarning != null);
+                compatBanner.setVisible(true);
+            } else {
+                compatBanner.setVisible(false);
             }
 
             rebuildProjectList(connected, state);
@@ -284,7 +319,10 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
                     .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Pull Error", r)));
 
             JButton diffBtn = compactButton("Diff");
-            diffBtn.setToolTipText("Compare local files with Google; Merge, Stash, Pull or Push from there");
+            String diffMissing = AspmCompat.missingFeatureMessage(client.getState(), AspmCompat.DIFF, "Diff");
+            diffBtn.setEnabled(diffMissing == null);
+            diffBtn.setToolTipText(diffMissing != null ? diffMissing
+                    : "Compare local files with Google; Merge, Stash, Pull or Push from there");
             diffBtn.addActionListener(e -> AspmSyncDialog.show(ideProject, p));
 
             JButton pushBtn = compactButton("Push");

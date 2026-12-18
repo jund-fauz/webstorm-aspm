@@ -61,6 +61,10 @@ public final class AspmModels {
         public List<String> defaultPreserved = new ArrayList<>();
         public int defaultAutoArchiveDays = 14;
         public int defaultArchiveDeleteDays = 30;
+        /** Version handshake (null from ASPM before 2.8.0); see AspmCompat */
+        public String appVersion = null;
+        public List<String> features = null;
+        public String minPluginVersion = null;
     }
 
     public static final class PushPromptData {
