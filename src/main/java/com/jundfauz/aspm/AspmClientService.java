@@ -8,7 +8,9 @@ import com.google.gson.JsonParser;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.Disposable;
+import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -204,18 +206,20 @@ public final class AspmClientService implements Disposable {
         sendRaw(req);
     }
 
-    private static void saveAllDocuments() {
-        // ASPM reads the files from disk, so unsaved editor changes must land there first
-        ApplicationManager.getApplication().invokeAndWait(() ->
-                FileDocumentManager.getInstance().saveAllDocuments()
-        );
+    /**
+     * Saves all open documents, because ASPM reads the files from disk. Safe from any thread:
+     * saving needs the write-intent lock, which a Swing listener on the EDT does not hold.
+     */
+    static void saveAllDocuments() {
+        Runnable save = () -> WriteIntentReadAction.run((Runnable) () ->
+                FileDocumentManager.getInstance().saveAllDocuments());
+        Application app = ApplicationManager.getApplication();
+        if (app.isDispatchThread()) save.run();
+        else app.invokeAndWait(save);
     }
 
     public CompletableFuture<CmdResult> sendPush(ProjectItem p) {
-        // Save all open WebStorm documents before ASPM executes clasp push
-        ApplicationManager.getApplication().invokeAndWait(() ->
-                FileDocumentManager.getInstance().saveAllDocuments()
-        );
+        saveAllDocuments();
         JsonObject req = new JsonObject();
         req.addProperty("cmd", "push");
         req.addProperty("id", p.id);
@@ -247,10 +251,7 @@ public final class AspmClientService implements Disposable {
 
     public CompletableFuture<CmdResult> sendRun(ProjectItem p, String functionName, String fileHint, boolean reload, boolean pushFirst) {
         if (pushFirst) {
-            // Save all open WebStorm documents before ASPM executes clasp push
-            ApplicationManager.getApplication().invokeAndWait(() ->
-                    FileDocumentManager.getInstance().saveAllDocuments()
-            );
+            saveAllDocuments();
         }
         JsonObject req = new JsonObject();
         req.addProperty("cmd", "run");
