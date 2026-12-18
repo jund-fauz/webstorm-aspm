@@ -6,7 +6,7 @@ Thin WebStorm client for **ASPM — Apps Script Project Manager** (Windows deskt
 
 - **Single running service**: All logic (`clasp`, Clone Ulang cleanup, Chrome Bridge, auto-archive, auto-delete archived, pin, config/settings storage) lives exclusively in the ASPM Windows desktop app on `ws://127.0.0.1:47821`.
 - **Thin IDE client**: This plugin connects to the running ASPM Windows app over WebSocket (`X-ASPM-Client: webstorm`), mirrors live state & logs, and forwards commands.
-- **App status & launcher**: When ASPM is not running, the plugin shows `ASPM: Not running` and provides an **Open ASPM** button (launches the MSIX Store app, local `aspm.exe`, or a user-selected executable path).
+- **App status & launcher**: When ASPM is not running, the plugin shows `ASPM: Not running` and provides an **Open ASPM** button (launches the MSIX Store app, local `aspm.exe`, or a user-selected executable path). If the app isn't installed, the tool window and the launcher link to its [Microsoft Store page](https://apps.microsoft.com/detail/9P116KDPH87J).
 
 ## Features
 
