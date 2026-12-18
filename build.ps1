@@ -81,13 +81,30 @@ $ManifestPath = Join-Path $ClassesDir "META-INF\MANIFEST.MF"
 [IO.File]::WriteAllText($ManifestPath, "Manifest-Version: 1.0`r`nImplementation-Title: ASPM WebStorm Plugin`r`nImplementation-Version: $Version`r`n", (New-Object Text.UTF8Encoding $false))
 
 # --- Package JAR and plugin ZIP ---
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+# ZipFile.CreateFromDirectory writes '\' separators on Windows PowerShell 5.1 (.NET Framework),
+# and the IDE then can't find META-INF/plugin.xml. Write entries with '/' ourselves.
+function New-ZipFromDirectory([string]$Dir, [string]$Out) {
+    if (Test-Path $Out) { Remove-Item $Out -Force }
+    $base = (Resolve-Path $Dir).Path.TrimEnd('\') + '\'
+    $zip = [IO.Compression.ZipFile]::Open($Out, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem $Dir -Recurse -File) {
+            $name = $file.FullName.Substring($base.Length).Replace('\', '/')
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
+
 $JarPath = Join-Path $PluginLib "aspm-webstorm-plugin-$Version.jar"
-[IO.Compression.ZipFile]::CreateFromDirectory($ClassesDir, $JarPath, [IO.Compression.CompressionLevel]::Optimal, $false)
+New-ZipFromDirectory $ClassesDir $JarPath
 
 $ZipPath = Join-Path $DistDir "aspm-webstorm-plugin-$Version.zip"
-if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-[IO.Compression.ZipFile]::CreateFromDirectory($StageDir, $ZipPath, [IO.Compression.CompressionLevel]::Optimal, $false)
+New-ZipFromDirectory $StageDir $ZipPath
 
 $sizeKb = "{0:N1} KB" -f ((Get-Item $ZipPath).Length / 1KB)
 Write-Host "OK: $ZipPath ($sizeKb)"
