@@ -3,7 +3,6 @@ package com.jundfauz.aspm;
 import com.intellij.ide.BrowserUtil;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
-import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
@@ -118,7 +117,7 @@ public final class AspmDialogs {
             return;
         }
         // ASPM reads the file from disk, so unsaved editor changes must land there first
-        FileDocumentManager.getInstance().saveAllDocuments();
+        AspmClientService.saveAllDocuments();
         svc.getClaspIgnore(item).whenComplete((data, err) ->
                 ApplicationManager.getApplication().invokeLater(() -> {
                     if (err != null) {

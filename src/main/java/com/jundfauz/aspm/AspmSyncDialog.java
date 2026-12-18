@@ -12,8 +12,6 @@ import com.intellij.diff.requests.DiffRequest;
 import com.intellij.diff.requests.SimpleDiffRequest;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
-import com.intellij.openapi.editor.Document;
-import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
@@ -349,10 +347,8 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
             MergeRequest request = DiffRequestFactory.getInstance().createMergeRequest(
                     ideProject, vf, contents, "Merge " + f.path, titles, result -> {
                         if (result == MergeResult.CANCEL) return;
-                        // ASPM reads the files from disk
-                        FileDocumentManager fdm = FileDocumentManager.getInstance();
-                        Document doc = fdm.getDocument(vf);
-                        if (doc != null) fdm.saveDocument(doc);
+                        // ASPM reads the files from disk (saving needs the write-intent lock)
+                        AspmClientService.saveAllDocuments();
                         refreshOnEdt();
                     });
             DiffManager.getInstance().showMerge(ideProject, request);
