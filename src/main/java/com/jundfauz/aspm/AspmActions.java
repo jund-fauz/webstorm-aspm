@@ -1,6 +1,7 @@
 package com.jundfauz.aspm;
 
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.project.DumbAware;
@@ -119,7 +120,7 @@ public final class AspmActions {
         }
     }
 
-    public static final class CloneCurrentAction extends AnAction implements DumbAware {
+    public static final class PullCurrentAction extends AnAction implements DumbAware {
         @Override
         public @NotNull ActionUpdateThread getActionUpdateThread() {
             return ActionUpdateThread.BGT;
@@ -129,8 +130,22 @@ public final class AspmActions {
         public void actionPerformed(@NotNull AnActionEvent e) {
             ProjectItem item = requireCurrentProject(e);
             if (item == null) return;
-            AspmClientService.getInstance().sendClone(item)
-                    .thenAccept(r -> AspmDialogs.handleCmdResult(e.getProject(), "Clone Error", r));
+            AspmClientService.getInstance().sendPull(item)
+                    .thenAccept(r -> AspmDialogs.handleCmdResult(e.getProject(), "Pull Error", r));
+        }
+    }
+
+    public static final class DiffCurrentAction extends AnAction implements DumbAware {
+        @Override
+        public @NotNull ActionUpdateThread getActionUpdateThread() {
+            return ActionUpdateThread.BGT;
+        }
+
+        @Override
+        public void actionPerformed(@NotNull AnActionEvent e) {
+            ProjectItem item = requireCurrentProject(e);
+            if (item == null) return;
+            ApplicationManager.getApplication().invokeLater(() -> AspmSyncDialog.show(e.getProject(), item));
         }
     }
 

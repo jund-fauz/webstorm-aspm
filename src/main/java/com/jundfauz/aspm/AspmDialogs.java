@@ -69,6 +69,20 @@ public final class AspmDialogs {
         dlg.show();
     }
 
+    /** Asks a Pull/Push question (local changes / newer remote code) with ASPM's two answers. */
+    public static void showSyncPromptDialog(Project ideProject, SyncPromptData prompt) {
+        if (prompt == null) return;
+        String[] options = {prompt.primary, prompt.secondary, "Cancel"};
+        int choice = Messages.showDialog(ideProject,
+                prompt.name + "\n\n" + prompt.question,
+                prompt.title != null && !prompt.title.isBlank() ? prompt.title : "ASPM",
+                options, 0, Messages.getQuestionIcon());
+        // The prompt may have been answered elsewhere (ASPM window, another IDE) meanwhile
+        if (AspmClientService.getInstance().getActiveSyncPrompt() == null) return;
+        AspmClientService.getInstance().answerSyncPrompt(
+                choice == 0 ? "primary" : choice == 1 ? "secondary" : "cancel");
+    }
+
     public static void showRunDialog(Project ideProject, ProjectItem item) {
         AspmClientService svc = AspmClientService.getInstance();
         if (!svc.isConnected()) {
@@ -562,7 +576,7 @@ public final class AspmDialogs {
                 "e.g. **/test/**",
                 "No rules: saving removes .claspignore, so clasp uses its defaults.");
         private final JBCheckBox keepBox =
-                new JBCheckBox("Keep .claspignore on Clone Ulang (applies to all projects)");
+                new JBCheckBox("Keep .claspignore on Pull (applies to all projects)");
 
         ClaspIgnoreDialog(Project ideProject, ProjectItem item, ClaspIgnoreData data) {
             super(ideProject);
@@ -638,7 +652,7 @@ public final class AspmDialogs {
         private final StateSnapshot state;
         private final AspmListEditor preservedEditor = new AspmListEditor(
                 "e.g. docs/notes.txt",
-                "No entries: Clone Ulang removes everything.");
+                "No entries: Pull removes everything.");
         private final JBCheckBox archiveBox = new JBCheckBox("Archive untouched scripts after");
         private final JBTextField archiveDaysField = new JBTextField(5);
         private final JBCheckBox deleteBox = new JBCheckBox("Delete from archive list after");
@@ -671,7 +685,7 @@ public final class AspmDialogs {
             JPanel root = new JPanel(new BorderLayout(8, 10));
 
             JPanel top = new JPanel(new BorderLayout(4, 4));
-            JBLabel title = new JBLabel("Files/folders to keep on Clone Ulang");
+            JBLabel title = new JBLabel("Files/folders to keep on Pull");
             title.setFont(title.getFont().deriveFont(Font.BOLD));
             JBLabel sub = new JBLabel("Paths are relative to the project folder.");
             sub.setForeground(JBColor.GRAY);

@@ -71,6 +71,51 @@ public final class AspmModels {
         public String url = null;
     }
 
+    /** A Pull/Push question with two answers besides Cancel (local changes, newer remote code). */
+    public static final class SyncPromptData {
+        public String name = "";
+        public String kind = "";
+        public String title = "";
+        public String question = "";
+        public String primary = "Yes";
+        public String secondary = "No";
+        public List<String> files = new ArrayList<>();
+    }
+
+    /** One file that differs between the local project and Google. Texts are null when the file is missing. */
+    public static final class DiffFile {
+        public String path = "";
+        public String summary = "";
+        /** "added" / "modified" / "deleted" since the last sync, or null when that side is unchanged */
+        public String local = null;
+        public String remote = null;
+        public String localText = null;
+        public String remoteText = null;
+        public String baseText = null;
+
+        @Override
+        public String toString() {
+            return path + "   —   " + summary;
+        }
+    }
+
+    /** Reply to {@code diff}: local vs remote files of one project. */
+    public static final class DiffData {
+        public String error = null;
+        public boolean hasBase = false;
+        public int stashCount = 0;
+        public String stashLabel = null;
+        public List<DiffFile> files = new ArrayList<>();
+
+        public boolean anyLocal() {
+            return files.stream().anyMatch(f -> f.local != null);
+        }
+
+        public boolean anyRemote() {
+            return files.stream().anyMatch(f -> f.remote != null);
+        }
+    }
+
     public static final class ScriptMatch {
         public String id = "";
         public String name = "";

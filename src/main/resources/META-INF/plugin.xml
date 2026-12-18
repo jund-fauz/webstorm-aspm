@@ -1,12 +1,13 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.5.1</version>
+    <version>1.6.0</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
         Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app,
         which must be installed and running.<br/>
-        Run Push, Run in Chrome, Stop a running function, Clone Ulang, Pin, Archive/Restore, Add/Edit/Delete Project, edit
+        Run Push, Pull, Diff (with Merge, Stash, Stash Pop, Discard), Run in Chrome, Stop a running function, Pin,
+        Archive/Restore, Add/Edit/Delete Project, edit
         .claspignore, and change Settings directly from WebStorm without duplicating any logic — all commands
         execute in the single running ASPM Windows service.<br/>
         A run icon beside each global function of a clasp project runs it in the Apps Script editor.
@@ -41,10 +42,14 @@
                     class="com.jundfauz.aspm.AspmActions$StopCurrentAction"
                     text="Stop Running Function"
                     description="Stop the Apps Script function running in Chrome via ASPM"/>
-            <action id="Aspm.CloneCurrent"
-                    class="com.jundfauz.aspm.AspmActions$CloneCurrentAction"
-                    text="Clone Ulang Current Project"
-                    description="Re-clone the current project via ASPM (preserving configured files)"/>
+            <action id="Aspm.PullCurrent"
+                    class="com.jundfauz.aspm.AspmActions$PullCurrentAction"
+                    text="Pull Current Project"
+                    description="Replace local files with the code on Google via ASPM (preserving configured files)"/>
+            <action id="Aspm.DiffCurrent"
+                    class="com.jundfauz.aspm.AspmActions$DiffCurrentAction"
+                    text="Diff / Merge / Stash Current Project..."
+                    description="Compare local files with Google and merge, stash, pull or push via ASPM"/>
             <action id="Aspm.TogglePinCurrent"
                     class="com.jundfauz.aspm.AspmActions$TogglePinCurrentAction"
                     text="Toggle Pin Current Project"

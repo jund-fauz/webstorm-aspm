@@ -45,6 +45,10 @@ public final class AspmClientService implements Disposable {
         default void onLogAppended(String line) {}
         default void onPushPrompt(PushPromptData prompt) {}
         default void onPushPromptCleared() {}
+        default void onSyncPrompt(SyncPromptData prompt) {}
+        default void onSyncPromptCleared() {}
+        /** ASPM finished a Pull, Push, Merge, Stash... of the project at {@code path}. */
+        default void onSyncChanged(String path) {}
     }
 
     private final Gson gson = new Gson();
@@ -71,6 +75,7 @@ public final class AspmClientService implements Disposable {
     private volatile boolean connected = false;
     private volatile StateSnapshot latestState = new StateSnapshot();
     private volatile PushPromptData activePrompt = null;
+    private volatile SyncPromptData activeSyncPrompt = null;
     private final StringBuilder logBuffer = new StringBuilder();
 
     public static AspmClientService getInstance() {
@@ -99,6 +104,10 @@ public final class AspmClientService implements Disposable {
 
     public PushPromptData getActivePrompt() {
         return activePrompt;
+    }
+
+    public SyncPromptData getActiveSyncPrompt() {
+        return activeSyncPrompt;
     }
 
     public String getLogText() {
@@ -135,12 +144,71 @@ public final class AspmClientService implements Disposable {
 
     // ---- Commands forwarded directly to ASPM Windows app ----------------------------------------
 
-    public CompletableFuture<CmdResult> sendClone(ProjectItem p) {
+    /** Pull (formerly "Clone Ulang"): replace the local files with the code on Google. */
+    public CompletableFuture<CmdResult> sendPull(ProjectItem p) {
+        saveAllDocuments();
         JsonObject req = new JsonObject();
-        req.addProperty("cmd", "clone");
+        req.addProperty("cmd", "pull");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendCmd(req).thenCompose(result -> {
+            // ASPM before 2.5.0 only knows the old name
+            if (!result.ok && "Unknown command.".equals(result.error)) {
+                JsonObject old = new JsonObject();
+                old.addProperty("cmd", "clone");
+                old.addProperty("id", p.id);
+                old.addProperty("path", p.path);
+                return sendCmd(old);
+            }
+            return CompletableFuture.completedFuture(result);
+        });
+    }
+
+    /** Local vs Google for one project. Fetching from Google takes a few seconds. */
+    public CompletableFuture<DiffData> getDiff(ProjectItem p) {
+        saveAllDocuments();
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "diff");
+        req.addProperty("id", p.id);
+        req.addProperty("path", p.path);
+        return sendRequest(req, 120).thenApply(resp -> {
+            if ("cmd_result".equals(str(resp, "type"))) {
+                String error = str(resp, "error");
+                DiffData d = new DiffData();
+                d.error = "Unknown command.".equals(error)
+                        ? "Update the ASPM desktop app to 2.5.0 or newer to use Diff."
+                        : error;
+                return d;
+            }
+            DiffData d = gson.fromJson(resp, DiffData.class);
+            if (d.files == null) d.files = new ArrayList<>();
+            return d;
+        });
+    }
+
+    /** {@code op}: merge, stash, stash_pop, stash_drop or discard. The outcome arrives as a notification. */
+    public CompletableFuture<CmdResult> sendSyncOp(ProjectItem p, String op) {
+        saveAllDocuments();
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", op);
         req.addProperty("id", p.id);
         req.addProperty("path", p.path);
         return sendCmd(req);
+    }
+
+    /** {@code answer}: "primary", "secondary" or "cancel". */
+    public void answerSyncPrompt(String answer) {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "sync_prompt_answer");
+        req.addProperty("answer", answer);
+        sendRaw(req);
+    }
+
+    private static void saveAllDocuments() {
+        // ASPM reads the files from disk, so unsaved editor changes must land there first
+        ApplicationManager.getApplication().invokeAndWait(() ->
+                FileDocumentManager.getInstance().saveAllDocuments()
+        );
     }
 
     public CompletableFuture<CmdResult> sendPush(ProjectItem p) {
@@ -425,6 +493,7 @@ public final class AspmClientService implements Disposable {
         boolean wasConnected = connected;
         connected = false;
         activePrompt = null;
+        activeSyncPrompt = null;
         for (Map.Entry<String, CompletableFuture<JsonObject>> e : pending.entrySet()) {
             e.getValue().completeExceptionally(new IllegalStateException("Disconnected from ASPM."));
         }
@@ -432,6 +501,7 @@ public final class AspmClientService implements Disposable {
         if (wasConnected) {
             notifyListeners(l -> {
                 l.onPushPromptCleared();
+                l.onSyncPromptCleared();
                 l.onConnectionChanged(false);
             });
         }
@@ -490,7 +560,23 @@ public final class AspmClientService implements Disposable {
             }
             case "clone_finished" -> {
                 String path = str(msg, "path");
-                if (!path.isEmpty()) refreshFolder(path);
+                if (!path.isEmpty()) {
+                    refreshFolder(path);
+                    notifyListeners(l -> l.onSyncChanged(path));
+                }
+            }
+            case "sync_changed" -> {
+                String path = str(msg, "path");
+                if (!path.isEmpty()) notifyListeners(l -> l.onSyncChanged(path));
+            }
+            case "sync_prompt" -> {
+                SyncPromptData prompt = gson.fromJson(msg, SyncPromptData.class);
+                activeSyncPrompt = prompt;
+                notifyListeners(l -> l.onSyncPrompt(prompt));
+            }
+            case "sync_prompt_cleared" -> {
+                activeSyncPrompt = null;
+                notifyListeners(Listener::onSyncPromptCleared);
             }
             case "push_prompt" -> {
                 PushPromptData prompt = gson.fromJson(msg, PushPromptData.class);

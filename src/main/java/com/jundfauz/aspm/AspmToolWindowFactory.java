@@ -103,7 +103,13 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             promptBanner.setBorder(JBUI.Borders.empty(6, 8));
             promptBanner.setAlignmentX(Component.LEFT_ALIGNMENT);
             promptBanner.add(promptLabel, BorderLayout.CENTER);
-            promptAnswerBtn.addActionListener(e -> AspmDialogs.showPushPromptDialog(ideProject, client.getActivePrompt()));
+            promptAnswerBtn.addActionListener(e -> {
+                if (client.getActiveSyncPrompt() != null) {
+                    AspmDialogs.showSyncPromptDialog(ideProject, client.getActiveSyncPrompt());
+                } else {
+                    AspmDialogs.showPushPromptDialog(ideProject, client.getActivePrompt());
+                }
+            });
             promptBanner.add(promptAnswerBtn, BorderLayout.EAST);
             promptBanner.setVisible(false);
             header.add(promptBanner);
@@ -150,6 +156,7 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             boolean connected = client.isConnected();
             StateSnapshot state = client.getState();
             PushPromptData prompt = client.getActivePrompt();
+            SyncPromptData syncPrompt = client.getActiveSyncPrompt();
 
             if (!connected) {
                 statusLabel.setText("ASPM: Not running");
@@ -168,7 +175,10 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             settingsBtn.setEnabled(connected);
             refreshBtn.setEnabled(connected);
 
-            if (connected && prompt != null) {
+            if (connected && syncPrompt != null) {
+                promptLabel.setText("Waiting for answer: " + syncPrompt.title + " (" + syncPrompt.name + ")");
+                promptBanner.setVisible(true);
+            } else if (connected && prompt != null) {
                 promptLabel.setText("Waiting for answer: " + prompt.title + " (" + prompt.name + ")");
                 promptBanner.setVisible(true);
             } else {
@@ -260,10 +270,15 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             pinBtn.addActionListener(e -> client.sendTogglePin(p)
                     .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Pin Error", r)));
 
-            JButton cloneBtn = compactButton(isCloning ? "Cloning..." : "Clone Ulang");
-            cloneBtn.setEnabled(!isCloning);
-            cloneBtn.addActionListener(e -> client.sendClone(p)
-                    .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Clone Error", r)));
+            JButton pullBtn = compactButton(isCloning ? "Busy..." : "Pull");
+            pullBtn.setEnabled(!isCloning);
+            pullBtn.setToolTipText("Replace local files with the code on Google (keeps the files listed in Settings)");
+            pullBtn.addActionListener(e -> client.sendPull(p)
+                    .thenAccept(r -> AspmDialogs.handleCmdResult(ideProject, "Pull Error", r)));
+
+            JButton diffBtn = compactButton("Diff");
+            diffBtn.setToolTipText("Compare local files with Google; Merge, Stash, Pull or Push from there");
+            diffBtn.addActionListener(e -> AspmSyncDialog.show(ideProject, p));
 
             JButton pushBtn = compactButton("Push");
             pushBtn.addActionListener(e -> client.sendPush(p)
@@ -300,7 +315,7 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
             delBtn.addActionListener(e -> AspmDialogs.confirmAndDelete(ideProject, p));
 
             JPanel card = AspmUi.projectCard(nameLbl,
-                    pinBtn, cloneBtn, pushBtn, runBtn, stopBtn,
+                    pinBtn, pullBtn, diffBtn, pushBtn, runBtn, stopBtn,
                     editBtn, ignoreBtn, archiveBtn, delBtn);
             card.setBorder(cardBorder());
             card.setBackground(CURRENT_BG);
@@ -382,6 +397,16 @@ public final class AspmToolWindowFactory implements ToolWindowFactory, DumbAware
 
         @Override
         public void onPushPromptCleared() {
+            ApplicationManager.getApplication().invokeLater(this::refreshUi);
+        }
+
+        @Override
+        public void onSyncPrompt(SyncPromptData prompt) {
+            ApplicationManager.getApplication().invokeLater(this::refreshUi);
+        }
+
+        @Override
+        public void onSyncPromptCleared() {
             ApplicationManager.getApplication().invokeLater(this::refreshUi);
         }
 

@@ -4,7 +4,7 @@ Thin WebStorm client for **ASPM — Apps Script Project Manager** (Windows deskt
 
 ## Architecture
 
-- **Single running service**: All logic (`clasp`, Clone Ulang cleanup, Chrome Bridge, auto-archive, auto-delete archived, pin, config/settings storage) lives exclusively in the ASPM Windows desktop app on `ws://127.0.0.1:47821`.
+- **Single running service**: All logic (`clasp`, Pull/Diff/Merge/Stash, Chrome Bridge, auto-archive, auto-delete archived, pin, config/settings storage) lives exclusively in the ASPM Windows desktop app on `ws://127.0.0.1:47821`.
 - **Thin IDE client**: This plugin connects to the running ASPM Windows app over WebSocket (`X-ASPM-Client: webstorm`), mirrors live state & logs, and forwards commands.
 - **App status & launcher**: When ASPM is not running, the plugin shows `ASPM: Not running` and provides an **Open ASPM** button (launches the MSIX Store app, local `aspm.exe`, or a user-selected executable path).
 
@@ -14,11 +14,11 @@ All ASPM actions except *Open WebStorm*:
 - **Tool Window (`ASPM`)**:
   - Live ASPM & Chrome Bridge connection status + **Open ASPM** button when offline.
   - Project list with **Pinned** on top, `[Current]` highlight for the active WebStorm folder, and collapsible **Archived (N)** section.
-  - Per-project buttons: **Pin/Pinned**, **Clone Ulang** (auto-refreshes WebStorm VFS), **Push** (auto-saves open WebStorm files + interactive Push Prompt dialogs), **Run** (function picker + Chrome execution logs), **Edit**, **.claspignore**, **Archive / Restore**, **Del**.
-  - **.claspignore** editor: one rule per row (add / remove), clasp's defaults when the file doesn't exist yet, and an option to keep the file on Clone Ulang. Requires ASPM desktop app 2.1.0 or newer.
+  - Per-project buttons: **Pin/Pinned**, **Pull** (formerly *Clone Ulang*; auto-refreshes WebStorm VFS), **Diff** (local vs Google in the IDE diff viewer, with the local side editable, plus **Merge**, **Stash**, **Stash Pop**, **Drop Stash**, **Discard**, **Pull**, **Push**; requires ASPM desktop app 2.5.0 or newer), **Push** (auto-saves open WebStorm files + interactive Push Prompt dialogs), **Run** (function picker + Chrome execution logs), **Edit**, **.claspignore**, **Archive / Restore**, **Del**.
+  - **.claspignore** editor: one rule per row (add / remove), clasp's defaults when the file doesn't exist yet, and an option to keep the file on Pull. Requires ASPM desktop app 2.1.0 or newer.
   - Global buttons: **Add Project** (ID / URL / title search), **Settings** (preserved files as an add / remove list, auto-archive, auto-delete archived), **Refresh**, and **Live Log**.
 - **Gutter run icon** (▶) left of every global function in `.js` / `.ts` files (and `.gs`, if WebStorm treats it as JavaScript) inside a folder with `.clasp.json`. One click reloads the Apps Script editor tab and runs that function, with logs in the tool window. It runs the code already on Apps Script, so **Push** first after editing. Functions ending in `_` are private in Apps Script and get no icon. Turn the icons off under **Settings → Editor → General → Gutter Icons**.
-- **Tools → ASPM** menu actions for the currently open WebStorm project (`Push`, `Run Function in Chrome...`, `Clone Ulang`, `Toggle Pin`, `Add Project...`, `Settings...`, `Open ASPM Desktop App`).
+- **Tools → ASPM** menu actions for the currently open WebStorm project (`Push`, `Run Function in Chrome...`, `Pull`, `Diff / Merge / Stash...`, `Toggle Pin`, `Add Project...`, `Settings...`, `Open ASPM Desktop App`).
 
 ## Compatibility
 
