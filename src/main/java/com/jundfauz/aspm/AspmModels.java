@@ -104,12 +104,44 @@ public final class AspmModels {
     }
 
     /** Reply to {@code diff}: local vs remote files of one project. */
+    /** A file left with conflict markers by Merge / Stash Pop: the three sides for the merge tool. */
+    public static final class MergeFile {
+        public String path = "";
+        /** At the last sync ("" when the file did not exist) */
+        public String base = "";
+        /** Local, before the merge */
+        public String local = "";
+        /** Google (Merge) or the stash (Stash Pop) */
+        public String theirs = "";
+    }
+
+    /** An unfinished Merge / Stash Pop (ASPM 2.9.0+), like git's MERGE_HEAD. */
+    public static final class MergeInfo {
+        /** "REMOTE" or "STASH" */
+        public String theirsLabel = "REMOTE";
+        public List<MergeFile> files = new ArrayList<>();
+
+        public String theirsName() {
+            return "STASH".equals(theirsLabel) ? "Stash" : "Google";
+        }
+
+        public MergeFile file(String path) {
+            return files.stream().filter(f -> f.path.equals(path)).findFirst().orElse(null);
+        }
+    }
+
     public static final class DiffData {
         public String error = null;
         public boolean hasBase = false;
         public int stashCount = 0;
         public String stashLabel = null;
         public List<DiffFile> files = new ArrayList<>();
+        /** null when no merge is in progress (or ASPM is older than 2.9.0) */
+        public MergeInfo merge = null;
+
+        public boolean merging() {
+            return merge != null && !merge.files.isEmpty();
+        }
 
         public boolean anyLocal() {
             return files.stream().anyMatch(f -> f.local != null);

@@ -188,11 +188,17 @@ public final class AspmClientService implements Disposable {
 
     /** {@code op}: merge, stash, stash_pop, stash_drop or discard. The outcome arrives as a notification. */
     public CompletableFuture<CmdResult> sendSyncOp(ProjectItem p, String op) {
+        return sendSyncOp(p, op, null);
+    }
+
+    /** {@code file}: the conflicted file for "use_local" / "use_remote". */
+    public CompletableFuture<CmdResult> sendSyncOp(ProjectItem p, String op, String file) {
         saveAllDocuments();
         JsonObject req = new JsonObject();
         req.addProperty("cmd", op);
         req.addProperty("id", p.id);
         req.addProperty("path", p.path);
+        if (file != null) req.addProperty("file", file);
         return sendCmd(req);
     }
 

@@ -2,12 +2,18 @@ package com.jundfauz.aspm;
 
 import com.intellij.diff.DiffContentFactory;
 import com.intellij.diff.DiffManager;
+import com.intellij.diff.DiffRequestFactory;
+import com.intellij.diff.InvalidDiffRequestException;
+import com.intellij.diff.merge.MergeRequest;
+import com.intellij.diff.merge.MergeResult;
 import com.intellij.diff.chains.SimpleDiffRequestChain;
 import com.intellij.diff.contents.DiffContent;
 import com.intellij.diff.requests.DiffRequest;
 import com.intellij.diff.requests.SimpleDiffRequest;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
@@ -28,12 +34,14 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Git-like view of one project: files that differ between the local folder and Google, shown in
  * the IDE's diff viewer (the local side is editable), plus Merge / Stash / Discard / Pull / Push.
+ * Conflicts left by Merge or Stash Pop open in the IDE's 3-way merge tool, as with git.
  * All work happens in the ASPM desktop app; this dialog only asks for it and shows the result.
  */
 final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Listener {
@@ -54,6 +62,16 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
     private final JButton discardBtn = new JButton("Discard");
     private final JButton pullBtn = new JButton("Pull");
     private final JButton pushBtn = new JButton("Push");
+
+    // Shown while a Merge / Stash Pop has unresolved conflicts
+    private final JPanel mergePanel = new JPanel(new BorderLayout(8, 4));
+    private final JBLabel mergeLabel = new JBLabel();
+    private final JButton resolveBtn = new JButton("Resolve...");
+    private final JButton useLocalBtn = new JButton("Use Local");
+    private final JButton useTheirsBtn = new JButton("Use Google");
+    private final JButton abortBtn = new JButton("Abort Merge");
+    /** Open the merge tool on the next refresh: set when this dialog started a Merge / Stash Pop */
+    private boolean resolveAfterRefresh = false;
 
     private DiffData data = null;
     private boolean busy = false;
@@ -94,7 +112,28 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         panel.setPreferredSize(new Dimension(640, 380));
 
         statusLabel.setBorder(JBUI.Borders.emptyBottom(2));
-        panel.add(statusLabel, BorderLayout.NORTH);
+        JPanel north = new JPanel();
+        north.setLayout(new BoxLayout(north, BoxLayout.Y_AXIS));
+        statusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        north.add(statusLabel);
+
+        mergePanel.setBackground(new JBColor(new Color(0xFFF4E5), new Color(0x4A3A22)));
+        mergePanel.setOpaque(true);
+        mergePanel.setBorder(JBUI.Borders.compound(
+                JBUI.Borders.customLine(new JBColor(new Color(0xE0A040), new Color(0x8A6420)), 1),
+                JBUI.Borders.empty(6, 8)));
+        mergePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        mergePanel.add(mergeLabel, BorderLayout.CENTER);
+        JPanel mergeButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        mergeButtons.setOpaque(false);
+        mergeButtons.add(resolveBtn);
+        mergeButtons.add(useLocalBtn);
+        mergeButtons.add(useTheirsBtn);
+        mergeButtons.add(abortBtn);
+        mergePanel.add(mergeButtons, BorderLayout.SOUTH);
+        mergePanel.setVisible(false);
+        north.add(mergePanel);
+        panel.add(north, BorderLayout.NORTH);
 
         fileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         fileList.setEmptyText("No differences");
@@ -131,11 +170,34 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         pullBtn.setToolTipText("Replace local files with the code on Google");
         pushBtn.setToolTipText("Send local files to Google (clasp push)");
 
+        resolveBtn.setToolTipText("Open the selected conflicted file in the 3-way merge tool");
+        abortBtn.setToolTipText("Put every file back as it was before the merge");
+
         showDiffBtn.addActionListener(e -> showDiff());
         refreshBtn.addActionListener(e -> refresh());
-        mergeBtn.addActionListener(e -> runOp("merge", "Merge"));
+        mergeBtn.addActionListener(e -> {
+            resolveAfterRefresh = true;
+            runOp("merge", "Merge");
+        });
         stashBtn.addActionListener(e -> runOp("stash", "Stash"));
-        popBtn.addActionListener(e -> runOp("stash_pop", "Stash Pop"));
+        popBtn.addActionListener(e -> {
+            resolveAfterRefresh = true;
+            runOp("stash_pop", "Stash Pop");
+        });
+        resolveBtn.addActionListener(e -> {
+            MergeFile f = selectedConflict();
+            if (f != null) openMergeTool(f);
+        });
+        useLocalBtn.addActionListener(e -> takeSide(false));
+        useTheirsBtn.addActionListener(e -> takeSide(true));
+        abortBtn.addActionListener(e -> {
+            if (Messages.showYesNoDialog(ideProject,
+                    "Undo the merge? Every file it changed goes back to how it was before,\n"
+                            + "including your conflict fixes so far.",
+                    "Abort Merge", Messages.getWarningIcon()) == Messages.YES) {
+                runOp("abort_merge", "Abort Merge");
+            }
+        });
         dropBtn.addActionListener(e -> {
             if (Messages.showYesNoDialog(ideProject, "Delete the newest stash?" + stashText(), "Drop Stash",
                     Messages.getQuestionIcon()) == Messages.YES) {
@@ -208,14 +270,104 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         if (!d.hasBase) {
             text += " No sync base yet: Pull or Push once to enable Merge, Stash and Discard.";
         }
+        if (!AspmCompat.appHas(client.getState(), AspmCompat.MERGE_TOOL)) {
+            text += " Update ASPM to " + AspmCompat.sinceApp(AspmCompat.MERGE_TOOL)
+                    + " or newer for the 3-way merge tool and Abort Merge.";
+        }
         setStatus(text, false);
+        showMergeState(d);
         popBtn.setText(d.stashCount > 0 ? "Stash Pop (" + d.stashCount + ")" : "Stash Pop");
         popBtn.setToolTipText(d.stashLabel != null ? "Apply the newest stash: " + d.stashLabel : "No stash saved");
     }
 
+    private void showMergeState(DiffData d) {
+        boolean merging = d.merging();
+        mergePanel.setVisible(merging);
+        if (!merging) {
+            resolveAfterRefresh = false;
+            return;
+        }
+        String theirs = d.merge.theirsName();
+        List<String> paths = d.merge.files.stream().map(f -> f.path).toList();
+        mergeLabel.setText("<html><b>Merge in progress</b>: " + paths.size() + " file(s) still in conflict: "
+                + escape(String.join(", ", paths)) + "<br/>Resolve each one, then Push. "
+                + "Abort Merge undoes the whole merge.</html>");
+        useTheirsBtn.setText("Use " + theirs);
+        useLocalBtn.setToolTipText("Keep your local version of the selected file (drops " + theirs + "'s change)");
+        useTheirsBtn.setToolTipText("Take " + theirs + "'s version of the selected file (drops your change)");
+        // Select a conflicted file, so Resolve / Use ... act on it
+        if (selectedConflict() == null) {
+            for (int i = 0; i < fileModel.size(); i++) {
+                if (d.merge.file(fileModel.get(i).path) != null) {
+                    fileList.setSelectedIndex(i);
+                    break;
+                }
+            }
+        }
+        if (resolveAfterRefresh) {
+            resolveAfterRefresh = false;
+            MergeFile first = selectedConflict() != null ? selectedConflict() : d.merge.files.get(0);
+            ApplicationManager.getApplication().invokeLater(() -> {
+                if (!isDisposed()) openMergeTool(first);
+            }, ModalityState.any());
+        }
+    }
+
+    /** The selected file when it is in conflict, else null. */
+    private MergeFile selectedConflict() {
+        DiffFile f = fileList.getSelectedValue();
+        return data != null && data.merging() && f != null ? data.merge.file(f.path) : null;
+    }
+
+    private void takeSide(boolean theirs) {
+        MergeFile f = selectedConflict();
+        if (f == null) return;
+        String side = theirs ? data.merge.theirsName() : "local";
+        if (Messages.showYesNoDialog(ideProject, "Keep the " + side + " version of " + f.path + " whole?\n"
+                        + "The other side's changes to this file are dropped.",
+                "Resolve " + f.path, Messages.getQuestionIcon()) == Messages.YES) {
+            runOp(theirs ? "use_remote" : "use_local", "Resolve", f.path);
+        }
+    }
+
+    /**
+     * The IDE's 3-way merge tool for one conflicted file: local on the left, the result (written to
+     * the local file) in the middle, Google or the stash on the right, against the last sync.
+     */
+    private void openMergeTool(MergeFile f) {
+        VirtualFile vf = LocalFileSystem.getInstance().refreshAndFindFileByPath(
+                item.path.replace('\\', '/') + "/" + f.path);
+        if (vf == null) {
+            setStatus(f.path + " is missing from the project folder. Refresh and try again.", true);
+            return;
+        }
+        Charset cs = vf.getCharset();
+        String theirs = data.merge.theirsName();
+        List<byte[]> contents = List.of(f.local.getBytes(cs), f.base.getBytes(cs), f.theirs.getBytes(cs));
+        List<String> titles = List.of("Local (yours)", "Last sync", theirs.equals("Google") ? "Google (remote)" : "Stash");
+        try {
+            MergeRequest request = DiffRequestFactory.getInstance().createMergeRequest(
+                    ideProject, vf, contents, "Merge " + f.path, titles, result -> {
+                        if (result == MergeResult.CANCEL) return;
+                        // ASPM reads the files from disk
+                        FileDocumentManager fdm = FileDocumentManager.getInstance();
+                        Document doc = fdm.getDocument(vf);
+                        if (doc != null) fdm.saveDocument(doc);
+                        refreshOnEdt();
+                    });
+            DiffManager.getInstance().showMerge(ideProject, request);
+        } catch (InvalidDiffRequestException e) {
+            setStatus("Could not open the merge tool: " + e.getMessage(), true);
+        }
+    }
+
     private void runOp(String op, String title) {
+        runOp(op, title, null);
+    }
+
+    private void runOp(String op, String title, String file) {
         setBusy(true, title + "...");
-        client.sendSyncOp(item, op).thenAccept(r -> onCmdResult(title + " Error", r));
+        client.sendSyncOp(item, op, file).thenAccept(r -> onCmdResult(title + " Error", r));
     }
 
     /** Errors refuse the request right away; success means ASPM started it (onSyncChanged follows). */
@@ -224,6 +376,7 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         ApplicationManager.getApplication().invokeLater(() -> {
             if (isDisposed()) return;
             busy = false;
+            resolveAfterRefresh = false;
             setStatus(r.error != null ? r.error : title, true);
             updateButtons();
         }, ModalityState.any());
@@ -253,6 +406,11 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         dropBtn.setEnabled(ready && data != null && data.stashCount > 0);
         pullBtn.setEnabled(ready);
         pushBtn.setEnabled(ready);
+        boolean conflict = ready && selectedConflict() != null;
+        resolveBtn.setEnabled(conflict);
+        useLocalBtn.setEnabled(conflict);
+        useTheirsBtn.setEnabled(conflict);
+        abortBtn.setEnabled(ready && data != null && data.merging());
     }
 
     /** All differing files as one diff chain, opened at the selected file. */

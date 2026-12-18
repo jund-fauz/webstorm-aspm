@@ -26,6 +26,7 @@ final class AspmCompat {
     static final String DIFF = "diff";     // Diff dialog: diff, merge, stash, stash_pop, stash_drop, discard
     static final String PULL = "pull";
     static final String SYNC_PROMPT = "sync_prompt";
+    static final String MERGE_TOOL = "merge_tool"; // 3-way merge tool, abort_merge, use_local, use_remote
 
     /**
      * First app version that reports {@code feature}, for the "update the app" message. Diff, Pull
@@ -34,6 +35,7 @@ final class AspmCompat {
      */
     static String sinceApp(String feature) {
         return switch (feature) {
+            case MERGE_TOOL -> "2.9.0";
             default -> MIN_APP_VERSION;
         };
     }
