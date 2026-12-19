@@ -1,13 +1,13 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.10.1</version>
+    <version>1.11.0</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
         Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app,
         which must be installed and running. Get the app from the
         <a href="https://apps.microsoft.com/detail/9P116KDPH87J">Microsoft Store</a>.<br/>
-        Run Push, Pull, Diff (with Merge, Stash, Stash Pop, Discard, and merge conflicts resolved in the IDE's 3-way merge tool or undone with Abort Merge), Run in Chrome, Stop a running function, Pin,
+        Run Push, Pull, Diff (with Merge, Stash, Stash Pop, Discard, and merge conflicts resolved in the IDE's 3-way merge tool, from the Diff dialog or a banner above the conflicted file, or undone with Abort Merge), Run in Chrome, Stop a running function, Pin,
         Archive/Restore, Add/Edit/Delete Project, edit
         .claspignore, and change Settings directly from WebStorm without duplicating any logic — all commands
         execute in the single running ASPM Windows service.<br/>
@@ -25,6 +25,8 @@
                     anchor="right"
                     icon="/icons/aspmToolWindow.svg"
                     factoryClass="com.jundfauz.aspm.AspmToolWindowFactory"/>
+        <editorNotificationProvider implementation="com.jundfauz.aspm.AspmConflictBanner"/>
+        <editorFactoryDocumentListener implementation="com.jundfauz.aspm.AspmConflictBanner$MarkerWatcher"/>
         <notificationGroup id="ASPM Notifications"
                            displayType="BALLOON"/>
     </extensions>

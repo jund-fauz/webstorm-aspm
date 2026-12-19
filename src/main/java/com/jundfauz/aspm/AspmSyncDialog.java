@@ -2,10 +2,6 @@ package com.jundfauz.aspm;
 
 import com.intellij.diff.DiffContentFactory;
 import com.intellij.diff.DiffManager;
-import com.intellij.diff.DiffRequestFactory;
-import com.intellij.diff.InvalidDiffRequestException;
-import com.intellij.diff.merge.MergeRequest;
-import com.intellij.diff.merge.MergeResult;
 import com.intellij.diff.chains.SimpleDiffRequestChain;
 import com.intellij.diff.contents.DiffContent;
 import com.intellij.diff.requests.DiffRequest;
@@ -32,7 +28,6 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -328,33 +323,9 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         }
     }
 
-    /**
-     * The IDE's 3-way merge tool for one conflicted file: local on the left, the result (written to
-     * the local file) in the middle, Google or the stash on the right, against the last sync.
-     */
     private void openMergeTool(MergeFile f) {
-        VirtualFile vf = LocalFileSystem.getInstance().refreshAndFindFileByPath(
-                item.path.replace('\\', '/') + "/" + f.path);
-        if (vf == null) {
-            setStatus(f.path + " is missing from the project folder. Refresh and try again.", true);
-            return;
-        }
-        Charset cs = vf.getCharset();
-        String theirs = data.merge.theirsName();
-        List<byte[]> contents = List.of(f.local.getBytes(cs), f.base.getBytes(cs), f.theirs.getBytes(cs));
-        List<String> titles = List.of("Local (yours)", "Last sync", theirs.equals("Google") ? "Google (remote)" : "Stash");
-        try {
-            MergeRequest request = DiffRequestFactory.getInstance().createMergeRequest(
-                    ideProject, vf, contents, "Merge " + f.path, titles, result -> {
-                        if (result == MergeResult.CANCEL) return;
-                        // ASPM reads the files from disk (saving needs the write-intent lock)
-                        AspmClientService.saveAllDocuments();
-                        refreshOnEdt();
-                    });
-            DiffManager.getInstance().showMerge(ideProject, request);
-        } catch (InvalidDiffRequestException e) {
-            setStatus("Could not open the merge tool: " + e.getMessage(), true);
-        }
+        String error = AspmMergeTool.open(ideProject, item.path, data.merge, f, this::refreshOnEdt);
+        if (error != null) setStatus(error, true);
     }
 
     private void runOp(String op, String title) {

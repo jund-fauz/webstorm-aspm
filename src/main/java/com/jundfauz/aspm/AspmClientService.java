@@ -13,9 +13,12 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectManager;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.ui.EditorNotifications;
 import com.jundfauz.aspm.AspmModels.*;
 
 import java.net.URI;
@@ -136,6 +139,21 @@ public final class AspmClientService implements Disposable {
             }
         }
         return null;
+    }
+
+    /** The ASPM project whose folder holds {@code filePath} (the deepest one), or null. */
+    public ProjectItem findProjectForFile(String filePath) {
+        if (filePath == null || filePath.isBlank()) return null;
+        String target = AspmModels.normalizePath(filePath);
+        StateSnapshot state = latestState;
+        if (state == null || state.projects == null) return null;
+        ProjectItem best = null;
+        for (ProjectItem p : state.projects) {
+            String root = AspmModels.normalizePath(p.path);
+            if (root.isEmpty() || !target.startsWith(root + "\\")) continue;
+            if (best == null || root.length() > AspmModels.normalizePath(best.path).length()) best = p;
+        }
+        return best;
     }
 
     public void triggerReconnectNow() {
@@ -548,7 +566,10 @@ public final class AspmClientService implements Disposable {
                     if (snap.running == null) snap.running = new ArrayList<>();
                     if (snap.stopping == null) snap.stopping = new ArrayList<>();
                     if (snap.defaultPreserved == null) snap.defaultPreserved = new ArrayList<>();
+                    boolean first = latestState == null;
                     latestState = snap;
+                    // Banners on conflicted files need the project list
+                    if (first) updateEditorBanners();
                     warnVersionOnce(snap);
                     notifyListeners(l -> l.onStateUpdated(snap));
                 }
@@ -580,6 +601,7 @@ public final class AspmClientService implements Disposable {
             case "sync_changed" -> {
                 String path = str(msg, "path");
                 if (!path.isEmpty()) notifyListeners(l -> l.onSyncChanged(path));
+                updateEditorBanners();
             }
             case "sync_prompt" -> {
                 SyncPromptData prompt = gson.fromJson(msg, SyncPromptData.class);
@@ -654,6 +676,14 @@ public final class AspmClientService implements Disposable {
 
     private static String str(JsonObject obj, String key) {
         return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsString() : "";
+    }
+
+    private static void updateEditorBanners() {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            for (Project p : ProjectManager.getInstance().getOpenProjects()) {
+                EditorNotifications.getInstance(p).updateAllNotifications();
+            }
+        });
     }
 
     static String unwrap(Throwable t) {
