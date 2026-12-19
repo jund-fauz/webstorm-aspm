@@ -527,6 +527,7 @@ public final class AspmClientService implements Disposable {
             e.getValue().completeExceptionally(new IllegalStateException("Disconnected from ASPM."));
         }
         pending.clear();
+        AspmDialogs.closePromptDialog(null);
         if (wasConnected) {
             notifyListeners(l -> {
                 l.onPushPromptCleared();
@@ -607,19 +608,23 @@ public final class AspmClientService implements Disposable {
                 SyncPromptData prompt = gson.fromJson(msg, SyncPromptData.class);
                 activeSyncPrompt = prompt;
                 notifyListeners(l -> l.onSyncPrompt(prompt));
+                AspmDialogs.showPromptWhenItArrives(prompt);
             }
             case "sync_prompt_cleared" -> {
                 activeSyncPrompt = null;
                 notifyListeners(Listener::onSyncPromptCleared);
+                AspmDialogs.closePromptDialog(SyncPromptData.class);
             }
             case "push_prompt" -> {
                 PushPromptData prompt = gson.fromJson(msg, PushPromptData.class);
                 activePrompt = prompt;
                 notifyListeners(l -> l.onPushPrompt(prompt));
+                AspmDialogs.showPromptWhenItArrives(prompt);
             }
             case "push_prompt_cleared" -> {
                 activePrompt = null;
                 notifyListeners(Listener::onPushPromptCleared);
+                AspmDialogs.closePromptDialog(PushPromptData.class);
             }
             case "notice" -> {
                 String title = str(msg, "title");

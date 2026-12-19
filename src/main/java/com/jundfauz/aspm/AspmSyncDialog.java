@@ -436,13 +436,12 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
 
     @Override
     public void onSyncPrompt(SyncPromptData prompt) {
-        // Pull/Push from this dialog may need an answer; ask right here instead of via the banner
+        // Pull/Push from this dialog may need an answer; the prompt dialog opens by itself on top
         ApplicationManager.getApplication().invokeLater(() -> {
             if (isDisposed() || prompt == null || !prompt.name.equals(AspmModels.formatNameFromPath(item.path))) return;
             busy = false;
             setStatus("Waiting for your answer: " + prompt.title, false);
             updateButtons();
-            AspmDialogs.showSyncPromptDialog(ideProject, prompt);
         }, ModalityState.any());
     }
 

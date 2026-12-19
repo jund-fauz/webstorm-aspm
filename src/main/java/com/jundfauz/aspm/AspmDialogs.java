@@ -62,24 +62,69 @@ public final class AspmDialogs {
         }
     }
 
-    public static void showPushPromptDialog(Project ideProject, PushPromptData prompt) {
-        if (prompt == null) return;
-        PushPromptDialog dlg = new PushPromptDialog(ideProject, prompt);
+    /** The prompt dialog on screen (EDT only), so a prompt opens once and closes when answered elsewhere. */
+    private static DialogWrapper openPromptDialog = null;
+    private static Object openPromptData = null;
+
+    /** Opens a newly arrived ASPM prompt right away, over whatever IDE window or dialog is in front. */
+    static void showPromptWhenItArrives(Object prompt) {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            AspmClientService client = AspmClientService.getInstance();
+            if (prompt != client.getActiveSyncPrompt() && prompt != client.getActivePrompt()) return;
+            Project ideProject = projectFor(prompt instanceof SyncPromptData s ? s.name : ((PushPromptData) prompt).name);
+            if (prompt instanceof SyncPromptData s) showSyncPromptDialog(ideProject, s);
+            else showPushPromptDialog(ideProject, (PushPromptData) prompt);
+        }, ModalityState.any());
+    }
+
+    /** Closes the prompt dialog of this kind (null: any) without answering: ASPM answered or withdrew it. */
+    static void closePromptDialog(Class<?> kind) {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (kind != null && !kind.isInstance(openPromptData)) return;
+            DialogWrapper dlg = openPromptDialog;
+            openPromptDialog = null;
+            openPromptData = null;
+            if (dlg != null && !dlg.isDisposed()) dlg.close(DialogWrapper.CLOSE_EXIT_CODE);
+        }, ModalityState.any());
+    }
+
+    /** The open IDE project whose folder is the prompt's ASPM project, else null (the focused window). */
+    private static Project projectFor(String name) {
+        for (Project p : com.intellij.openapi.project.ProjectManager.getInstance().getOpenProjects()) {
+            if (p.getBasePath() != null && AspmModels.formatNameFromPath(p.getBasePath()).equals(name)) return p;
+        }
+        return null;
+    }
+
+    /** Brings the dialog of this prompt to the front if it is open; true when it was. */
+    private static boolean focusOpenPrompt(Object prompt) {
+        if (openPromptDialog == null || openPromptDialog.isDisposed() || openPromptData != prompt) return false;
+        openPromptDialog.toFront();
+        return true;
+    }
+
+    private static void showPromptModal(DialogWrapper dlg, Object prompt) {
+        DialogWrapper previous = openPromptDialog;
+        openPromptDialog = dlg;
+        openPromptData = prompt;
+        // A newer prompt replaces the one still on screen (ASPM keeps only one of each kind)
+        if (previous != null && !previous.isDisposed()) previous.close(DialogWrapper.CLOSE_EXIT_CODE);
         dlg.show();
+        if (openPromptDialog == dlg) {
+            openPromptDialog = null;
+            openPromptData = null;
+        }
+    }
+
+    public static void showPushPromptDialog(Project ideProject, PushPromptData prompt) {
+        if (prompt == null || focusOpenPrompt(prompt)) return;
+        showPromptModal(new PushPromptDialog(ideProject, prompt), prompt);
     }
 
     /** Asks a Pull/Push question (local changes / newer remote code) with ASPM's two answers. */
     public static void showSyncPromptDialog(Project ideProject, SyncPromptData prompt) {
-        if (prompt == null) return;
-        String[] options = {prompt.primary, prompt.secondary, "Cancel"};
-        int choice = Messages.showDialog(ideProject,
-                prompt.name + "\n\n" + prompt.question,
-                prompt.title != null && !prompt.title.isBlank() ? prompt.title : "ASPM",
-                options, 0, Messages.getQuestionIcon());
-        // The prompt may have been answered elsewhere (ASPM window, another IDE) meanwhile
-        if (AspmClientService.getInstance().getActiveSyncPrompt() == null) return;
-        AspmClientService.getInstance().answerSyncPrompt(
-                choice == 0 ? "primary" : choice == 1 ? "secondary" : "cancel");
+        if (prompt == null || focusOpenPrompt(prompt)) return;
+        showPromptModal(new SyncPromptDialog(ideProject, prompt), prompt);
     }
 
     public static void showRunDialog(Project ideProject, ProjectItem item) {
@@ -859,6 +904,62 @@ public final class AspmDialogs {
         @Override
         public void doCancelAction() {
             AspmClientService.getInstance().answerPushPrompt(false);
+            super.doCancelAction();
+        }
+    }
+
+    // ---- Sync Prompt Dialog ---------------------------------------------------------------------
+
+    private static final class SyncPromptDialog extends DialogWrapper {
+        private final SyncPromptData prompt;
+
+        SyncPromptDialog(Project ideProject, SyncPromptData prompt) {
+            super(ideProject);
+            this.prompt = prompt;
+            setTitle(prompt.title != null && !prompt.title.isBlank() ? prompt.title : "ASPM");
+            setOKButtonText(prompt.primary);
+            init();
+        }
+
+        @Override
+        protected Action @org.jetbrains.annotations.NotNull [] createActions() {
+            Action secondary = new DialogWrapperAction(prompt.secondary) {
+                @Override
+                protected void doAction(java.awt.event.ActionEvent e) {
+                    AspmClientService.getInstance().answerSyncPrompt("secondary");
+                    close(NEXT_USER_EXIT_CODE);
+                }
+            };
+            return new Action[]{getOKAction(), secondary, getCancelAction()};
+        }
+
+        @Override
+        protected JComponent createCenterPanel() {
+            JPanel panel = new JPanel();
+            panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+
+            JBLabel name = new JBLabel(prompt.name);
+            name.setFont(name.getFont().deriveFont(Font.BOLD));
+            name.setAlignmentX(Component.LEFT_ALIGNMENT);
+            panel.add(name);
+            panel.add(Box.createVerticalStrut(6));
+
+            JBLabel q = new JBLabel("<html>" + escapeHtml(prompt.question).replace("\n", "<br/>") + "</html>");
+            q.setIcon(Messages.getQuestionIcon());
+            q.setAlignmentX(Component.LEFT_ALIGNMENT);
+            panel.add(q);
+            return panel;
+        }
+
+        @Override
+        protected void doOKAction() {
+            AspmClientService.getInstance().answerSyncPrompt("primary");
+            super.doOKAction();
+        }
+
+        @Override
+        public void doCancelAction() {
+            AspmClientService.getInstance().answerSyncPrompt("cancel");
             super.doCancelAction();
         }
     }
