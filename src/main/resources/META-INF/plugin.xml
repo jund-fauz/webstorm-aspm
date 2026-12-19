@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.10.0</version>
+    <version>1.10.1</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
         Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app,
@@ -23,6 +23,7 @@
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="ASPM"
                     anchor="right"
+                    icon="/icons/aspmToolWindow.svg"
                     factoryClass="com.jundfauz.aspm.AspmToolWindowFactory"/>
         <notificationGroup id="ASPM Notifications"
                            displayType="BALLOON"/>
