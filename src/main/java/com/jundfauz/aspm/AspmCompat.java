@@ -30,7 +30,7 @@ final class AspmCompat {
     record Req(String version, String publicVersion) {}
 
     /** Oldest ASPM app with every feature this plugin uses (the first that reports its features). */
-    static final Req MIN_APP = new Req("2.8.0", "2.4.0");
+    static final Req MIN_APP = new Req("2.8.0", "2.5.0");
 
     /** App features, as listed in the state payload's {@code features}. */
     static final String DIFF = "diff";     // Diff dialog: diff, merge, stash, stash_pop, stash_drop, discard
@@ -46,7 +46,7 @@ final class AspmCompat {
      */
     static Req sinceApp(String feature) {
         return switch (feature) {
-            case MERGE_TOOL -> new Req("2.9.0", "2.4.0");
+            case MERGE_TOOL -> new Req("2.9.0", "2.5.0");
             default -> MIN_APP;
         };
     }
