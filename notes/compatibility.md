@@ -23,3 +23,16 @@ Catatan lengkap + checklist ada di repo app: `main-aspm/notes/compatibility.md`.
 - Plugin terlalu tua / app terlalu tua → banner di tool window + balon sekali per sesi IDE.
 - Bump versi di `plugin.xml`, dan perbarui tabel riwayat di catatan app. Setelah upload ke
   Marketplace, catat di tabel "Rilis publik" di catatan app dan naikkan `PUBLIC_VERSION`.
+
+## Versi yang sudah rilis di JetBrains Marketplace
+
+| Publik | Private | Status (dicek 2026-12-22) |
+|---|---|---|
+| 1.4.0 | 1.4.0 | Rilis lama |
+| 1.5.0 | 1.6.0 (`fb7f239`) | **Tayang** |
+
+- **Jangan di-build ulang atau ditimpa.** `PUBLIC_VERSION` harus lebih tinggi dari versi yang tayang
+  sebelum menjalankan `build.ps1`; sekarang 1.6.0.
+- `dist/aspm-webstorm-plugin-1.5.0-marketplace.zip` di PC `uli` **bukan** isi yang tayang: file itu
+  tertimpa build private 1.12.0. Jangan di-upload atau dibagikan.
+- Cek versi yang tayang: `https://plugins.jetbrains.com/api/plugins/36612/updates`.
