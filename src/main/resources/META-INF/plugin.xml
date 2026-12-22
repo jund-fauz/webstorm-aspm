@@ -1,18 +1,51 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.12.1</version>
+    <version>1.12.2</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
-        Thin WebStorm client for the <b>ASPM (Apps Script Project Manager)</b> Windows desktop app,
-        which must be installed and running. Get the app from the
-        <a href="https://apps.microsoft.com/detail/9P116KDPH87J">Microsoft Store</a>.<br/>
-        Run Push, Pull, Diff (with Merge, Stash, Stash Pop, Discard, and merge conflicts resolved in the IDE's 3-way merge tool, from the Diff dialog or a banner above the conflicted file, or undone with Abort Merge), Run in Chrome, Stop a running function, Pin,
-        Archive/Restore, Add/Edit/Delete Project, edit
-        .claspignore, and change Settings directly from WebStorm without duplicating any logic — all commands
-        execute in the single running ASPM Windows service.<br/>
-        A run icon beside each global function of a clasp project runs it in the Apps Script editor.
+<p>Manage, push and run your Google Apps Script projects without leaving WebStorm. This plugin is the IDE client of <strong>ASPM (Apps Script Project Manager)</strong>, a free Windows app that works with <a href="https://github.com/google/clasp">clasp</a>.</p>
+<p><strong>What you can do</strong></p>
+<ul>
+<li>See all your Apps Script projects in the <strong>ASPM</strong> tool window, with pinned projects on top, the current project highlighted and a live log.</li>
+<li><strong>Push</strong> the current project. Open files are saved first, and questions from ASPM and clasp open as a dialog in the IDE.</li>
+<li><strong>Pull</strong> (formerly Clone Ulang): replace the local files with the version on Apps Script, while keeping the files you choose. ASPM asks first when you have local changes.</li>
+<li><strong>Diff</strong>: see which files differ from Apps Script and open them in the IDE diff viewer, where you can edit the local side.</li>
+<li><strong>Merge</strong> the changes on Apps Script into your local files, or <strong>stash</strong>, restore or discard your local changes.</li>
+<li>Resolve merge conflicts in the IDE's 3-way merge tool, from the Diff dialog or a banner above the conflicted file. You can also keep one whole side with Use Local or Use Google, or undo everything with Abort Merge.</li>
+<li><strong>Run</strong> a function in Chrome and read its log in the IDE, or <strong>stop</strong> it while it runs.</li>
+<li>Click the run icon next to a global function to run it. It runs the code already on Apps Script, so push first.</li>
+<li>Add, edit, pin, archive, restore and delete projects.</li>
+<li>Edit .claspignore rules and change the ASPM settings.</li>
+<li>Get a clear message when the ASPM app or this plugin needs an update.</li>
+</ul>
+<p><strong>What you need</strong></p>
+<ul>
+<li>Windows, with the ASPM app installed and running: <a href="https://apps.microsoft.com/detail/9P116KDPH87J">get it from the Microsoft Store</a>. Pull, Diff, Merge and Stash need ASPM 2.5.0 or newer.</li>
+<li>Node.js and clasp, signed in with <code>clasp login</code>.</li>
+<li>To run functions: Chrome with the <a href="https://github.com/jund-fauz/chrome-aspm-module">ASPM Bridge extension</a>.</li>
+</ul>
+<p><strong>How to start</strong></p>
+<ol>
+<li>Start ASPM, or click <strong>Open ASPM</strong> in the tool window.</li>
+<li>Open the <strong>ASPM</strong> tool window on the right side of the IDE.</li>
+<li>Click <strong>Add Project</strong> and enter a script ID, an editor URL or a title.</li>
+</ol>
+<p>The same actions are in <strong>Tools | ASPM</strong>.</p>
+<p>ASPM is an independent project. It is not affiliated with or endorsed by Google or JetBrains.</p>
     ]]></description>
+
+    <change-notes><![CDATA[
+<ul>
+<li>New Diff dialog: compare local files with Apps Script, then merge, stash, discard, pull or push.</li>
+<li>Resolve merge conflicts in the IDE's 3-way merge tool, also from a banner above the conflicted file. Abort Merge undoes the merge.</li>
+<li>Clone Ulang is now called Pull, and asks before it replaces local changes.</li>
+<li>Questions from ASPM open as a dialog as soon as they arrive.</li>
+<li>A message tells you when the ASPM app or the plugin needs an update.</li>
+<li>Fixed an error when opening the .claspignore dialog.</li>
+</ul>
+<p>The new features need ASPM 2.5.0 or newer.</p>
+    ]]></change-notes>
 
     <!-- 242 (2024.2) is the first branch running Java 21, which build.ps1 compiles for -->
     <idea-version since-build="242"/>
