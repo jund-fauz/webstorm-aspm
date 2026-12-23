@@ -386,22 +386,23 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         int index = Math.max(0, fileList.getSelectedIndex());
         List<DiffRequest> requests = new ArrayList<>();
         for (DiffFile f : data.files) {
-            requests.add(request(f));
+            requests.add(request(ideProject, item.path, f, true));
         }
         SimpleDiffRequestChain chain = new SimpleDiffRequestChain(requests, index);
         DiffManager.getInstance().showDiff(ideProject, chain, com.intellij.diff.DiffDialogHints.FRAME);
     }
 
-    private DiffRequest request(DiffFile f) {
+    /** Google on the left, local on the right; {@code editable} opens the local file itself. */
+    static DiffRequest request(@Nullable Project ideProject, String projectPath, DiffFile f, boolean editable) {
         DiffContentFactory factory = DiffContentFactory.getInstance();
         FileType type = FileTypeManager.getInstance().getFileTypeByFileName(f.path);
         DiffContent remote = f.remoteText != null
                 ? factory.create(ideProject, f.remoteText, type)
                 : factory.createEmpty();
         DiffContent local;
-        VirtualFile vf = f.localText != null
+        VirtualFile vf = editable && f.localText != null
                 ? LocalFileSystem.getInstance().refreshAndFindFileByPath(
-                        item.path.replace('\\', '/') + "/" + f.path)
+                        projectPath.replace('\\', '/') + "/" + f.path)
                 : null;
         if (vf != null) {
             local = factory.create(ideProject, vf); // editable: resolve conflicts right here
@@ -410,7 +411,8 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         } else {
             local = factory.createEmpty();
         }
-        return new SimpleDiffRequest(f.path + "  (" + f.summary + ")", remote, local,
+        String title = f.summary == null || f.summary.isBlank() ? f.path : f.path + "  (" + f.summary + ")";
+        return new SimpleDiffRequest(title, remote, local,
                 "Google (remote)", "Local");
     }
 

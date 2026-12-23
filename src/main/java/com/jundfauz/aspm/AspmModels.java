@@ -77,6 +77,9 @@ public final class AspmModels {
         public String title = "";
         public String question = "";
         public String url = null;
+        public String projectPath = "";
+        /** Both sides of appsscript.json (ASPM 2.14.0+; null: not a manifest question, or Google unreadable) */
+        public DiffFile manifest = null;
     }
 
     /** A Pull/Push question with two answers besides Cancel (local changes, newer remote code). */
@@ -88,6 +91,9 @@ public final class AspmModels {
         public String primary = "Yes";
         public String secondary = "No";
         public List<String> files = new ArrayList<>();
+        public String projectPath = "";
+        /** Both sides of appsscript.json when it is one of {@link #files} (ASPM 2.14.0+), else null */
+        public DiffFile manifest = null;
     }
 
     /** One file that differs between the local project and Google. Texts are null when the file is missing. */

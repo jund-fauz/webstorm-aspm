@@ -456,6 +456,15 @@ public final class AspmClientService implements Disposable {
         sendRaw(req);
     }
 
+    /** Answers a manifest question: take Google's appsscript.json into the project, then push. */
+    public void answerPushPromptUseRemote() {
+        JsonObject req = new JsonObject();
+        req.addProperty("cmd", "push_prompt_answer");
+        req.addProperty("answer", false); // what an app without "choice" would read
+        req.addProperty("choice", "use_remote");
+        sendRaw(req);
+    }
+
     // ---- WebSocket transport --------------------------------------------------------------------
 
     private CompletableFuture<CmdResult> sendCmd(JsonObject req) {
@@ -601,7 +610,10 @@ public final class AspmClientService implements Disposable {
             }
             case "sync_changed" -> {
                 String path = str(msg, "path");
-                if (!path.isEmpty()) notifyListeners(l -> l.onSyncChanged(path));
+                if (!path.isEmpty()) {
+                    refreshFolder(path); // ASPM may have replaced appsscript.json
+                    notifyListeners(l -> l.onSyncChanged(path));
+                }
                 updateEditorBanners();
             }
             case "sync_prompt" -> {

@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.12.2</version>
+    <version>1.13.0</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
 <p>Manage, push and run your Google Apps Script projects without leaving WebStorm. This plugin is the IDE client of <strong>ASPM (Apps Script Project Manager)</strong>, a free Windows app that works with <a href="https://github.com/google/clasp">clasp</a>.</p>
@@ -37,6 +37,7 @@
 
     <change-notes><![CDATA[
 <ul>
+<li>When appsscript.json differs from the one on Apps Script, the push question now shows which settings differ, with a side-by-side diff. Edit the local side there, or take Google's version and push. Needs ASPM desktop app 2.6.0.</li>
 <li>New Diff dialog: compare local files with Apps Script, then merge, stash, discard, pull or push.</li>
 <li>Resolve merge conflicts in the IDE's 3-way merge tool, also from a banner above the conflicted file. Abort Merge undoes the merge.</li>
 <li>Clone Ulang is now called Pull, and asks before it replaces local changes.</li>

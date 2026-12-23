@@ -37,6 +37,7 @@ final class AspmCompat {
     static final String PULL = "pull";
     static final String SYNC_PROMPT = "sync_prompt";
     static final String MERGE_TOOL = "merge_tool"; // 3-way merge tool, abort_merge, use_local, use_remote
+    static final String MANIFEST_DIFF = "manifest_diff"; // prompts carry both appsscript.json texts, "use_remote" answer
 
     /**
      * First app version that reports {@code feature}, for the "update the app" message. Diff, Pull
@@ -47,6 +48,7 @@ final class AspmCompat {
     static Req sinceApp(String feature) {
         return switch (feature) {
             case MERGE_TOOL -> new Req("2.9.0", "2.5.0");
+            case MANIFEST_DIFF -> new Req("2.14.0", "2.6.0");
             default -> MIN_APP;
         };
     }

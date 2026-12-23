@@ -1,5 +1,7 @@
 package com.jundfauz.aspm;
 
+import com.intellij.diff.DiffManager;
+import com.intellij.diff.DiffRequestPanel;
 import com.intellij.ide.BrowserUtil;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
@@ -13,6 +15,7 @@ import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
+import com.intellij.util.ui.JBUI;
 import com.jundfauz.aspm.AspmModels.*;
 
 import javax.swing.*;
@@ -71,9 +74,14 @@ public final class AspmDialogs {
         ApplicationManager.getApplication().invokeLater(() -> {
             AspmClientService client = AspmClientService.getInstance();
             if (prompt != client.getActiveSyncPrompt() && prompt != client.getActivePrompt()) return;
-            Project ideProject = projectFor(prompt instanceof SyncPromptData s ? s.name : ((PushPromptData) prompt).name);
-            if (prompt instanceof SyncPromptData s) showSyncPromptDialog(ideProject, s);
-            else showPushPromptDialog(ideProject, (PushPromptData) prompt);
+            // A dialog opened from an any() runnable can't edit files ("Write-unsafe context"), and the
+            // appsscript.json diff can: open it from the modality that is on screen now instead
+            ApplicationManager.getApplication().invokeLater(() -> {
+                if (prompt != client.getActiveSyncPrompt() && prompt != client.getActivePrompt()) return;
+                Project ideProject = projectFor(prompt instanceof SyncPromptData s ? s.name : ((PushPromptData) prompt).name);
+                if (prompt instanceof SyncPromptData s) showSyncPromptDialog(ideProject, s);
+                else showPushPromptDialog(ideProject, (PushPromptData) prompt);
+            }, ModalityState.current());
         }, ModalityState.any());
     }
 
@@ -841,11 +849,36 @@ public final class AspmDialogs {
 
     // ---- Push Prompt Dialog ---------------------------------------------------------------------
 
+    /** A prompt's text above the appsscript.json diff (Google left, local right). */
+    private static JComponent withManifestDiff(JPanel text, @org.jetbrains.annotations.Nullable Project ideProject,
+                                               DialogWrapper dialog, String projectPath, DiffFile manifest, boolean editable) {
+        DiffRequestPanel diff = DiffManager.getInstance()
+                .createRequestPanel(ideProject, dialog.getDisposable(), dialog.getWindow());
+        diff.setRequest(AspmSyncDialog.request(ideProject, projectPath, manifest, editable));
+        diff.getComponent().setPreferredSize(JBUI.size(820, 340));
+        JPanel root = new JPanel(new BorderLayout(0, 10));
+        root.add(text, BorderLayout.NORTH);
+        root.add(diff.getComponent(), BorderLayout.CENTER);
+        return root;
+    }
+
+    /** The question as a label; next to a diff it wraps at the diff's width. */
+    private static JBLabel questionLabel(String question, boolean wrap) {
+        String html = escapeHtml(question).replace("\n", "<br/>");
+        JBLabel q = new JBLabel(wrap
+                ? "<html><body style='width:" + JBUI.scale(580) + "px'>" + html + "</body></html>"
+                : "<html>" + html + "</html>");
+        q.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return q;
+    }
+
     private static final class PushPromptDialog extends DialogWrapper {
+        private final Project ideProject;
         private final PushPromptData prompt;
 
         PushPromptDialog(Project ideProject, PushPromptData prompt) {
             super(ideProject);
+            this.ideProject = ideProject;
             this.prompt = prompt;
             setTitle(prompt.title != null && !prompt.title.isBlank() ? prompt.title : "ASPM Push Prompt");
             switch (prompt.kind != null ? prompt.kind : "") {
@@ -870,10 +903,25 @@ public final class AspmDialogs {
         }
 
         @Override
+        protected Action @org.jetbrains.annotations.NotNull [] createActions() {
+            if (prompt.manifest == null) return super.createActions();
+            Action useRemote = new DialogWrapperAction("Use Google's & Push") {
+                @Override
+                protected void doAction(java.awt.event.ActionEvent e) {
+                    // Nothing unsaved may be left over the file ASPM is about to replace
+                    AspmClientService.saveAllDocuments();
+                    AspmClientService.getInstance().answerPushPromptUseRemote();
+                    close(NEXT_USER_EXIT_CODE);
+                }
+            };
+            return new Action[]{getOKAction(), useRemote, getCancelAction()};
+        }
+
+        @Override
         protected JComponent createCenterPanel() {
             JPanel panel = new JPanel();
             panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-            panel.setPreferredSize(new Dimension(440, 120));
+            if (prompt.manifest == null) panel.setPreferredSize(new Dimension(440, 140));
 
             JBLabel name = new JBLabel(prompt.name);
             name.setFont(name.getFont().deriveFont(Font.BOLD));
@@ -881,9 +929,26 @@ public final class AspmDialogs {
             panel.add(name);
             panel.add(Box.createVerticalStrut(6));
 
-            JBLabel q = new JBLabel("<html>" + escapeHtml(prompt.question).replace("\n", "<br/>") + "</html>");
-            q.setAlignmentX(Component.LEFT_ALIGNMENT);
-            panel.add(q);
+            panel.add(questionLabel(prompt.question, prompt.manifest != null));
+
+            if (prompt.manifest != null) {
+                panel.add(Box.createVerticalStrut(6));
+                JBLabel hint = new JBLabel("The local side is editable: Push & Overwrite sends it as you leave it here.");
+                hint.setForeground(JBColor.GRAY);
+                hint.setAlignmentX(Component.LEFT_ALIGNMENT);
+                panel.add(hint);
+                return withManifestDiff(panel, ideProject, this, prompt.projectPath, prompt.manifest, true);
+            }
+            if ("manifest_overwrite".equals(prompt.kind)) {
+                String missing = AspmCompat.missingFeatureMessage(AspmClientService.getInstance().getState(),
+                        AspmCompat.MANIFEST_DIFF, "Showing what differs");
+                if (missing != null) {
+                    panel.add(Box.createVerticalStrut(6));
+                    JBLabel update = questionLabel(missing, false);
+                    update.setForeground(JBColor.GRAY);
+                    panel.add(update);
+                }
+            }
 
             if (prompt.url != null && !prompt.url.isBlank()) {
                 panel.add(Box.createVerticalStrut(8));
@@ -897,6 +962,8 @@ public final class AspmDialogs {
 
         @Override
         protected void doOKAction() {
+            // clasp reads the file from disk, and it may have been edited in the diff
+            if (prompt.manifest != null) AspmClientService.saveAllDocuments();
             AspmClientService.getInstance().answerPushPrompt(true);
             super.doOKAction();
         }
@@ -911,10 +978,12 @@ public final class AspmDialogs {
     // ---- Sync Prompt Dialog ---------------------------------------------------------------------
 
     private static final class SyncPromptDialog extends DialogWrapper {
+        private final Project ideProject;
         private final SyncPromptData prompt;
 
         SyncPromptDialog(Project ideProject, SyncPromptData prompt) {
             super(ideProject);
+            this.ideProject = ideProject;
             this.prompt = prompt;
             setTitle(prompt.title != null && !prompt.title.isBlank() ? prompt.title : "ASPM");
             setOKButtonText(prompt.primary);
@@ -944,11 +1013,12 @@ public final class AspmDialogs {
             panel.add(name);
             panel.add(Box.createVerticalStrut(6));
 
-            JBLabel q = new JBLabel("<html>" + escapeHtml(prompt.question).replace("\n", "<br/>") + "</html>");
+            JBLabel q = questionLabel(prompt.question, prompt.manifest != null);
             q.setIcon(Messages.getQuestionIcon());
-            q.setAlignmentX(Component.LEFT_ALIGNMENT);
             panel.add(q);
-            return panel;
+            if (prompt.manifest == null) return panel;
+            // Read-only: Merge brings the two sides together, and conflicts open in the merge tool
+            return withManifestDiff(panel, ideProject, this, prompt.projectPath, prompt.manifest, false);
         }
 
         @Override

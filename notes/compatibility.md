@@ -33,7 +33,7 @@ Catatan lengkap + checklist ada di repo app: `main-aspm/notes/compatibility.md`.
 | 1.6.0 | 1.12.2 (`0f118b2`) | Di-upload 2026-12-22, menunggu review |
 
 - **Jangan di-build ulang atau ditimpa.** `PUBLIC_VERSION` harus lebih tinggi dari versi yang tayang
-  sebelum menjalankan `build.ps1`; sekarang 1.6.1 (pakai 1.7.0 kalau ada fitur baru).
+  sebelum menjalankan `build.ps1`; sekarang 1.7.0 (memuat beda `appsscript.json`).
 - **Deskripsi halaman Marketplace diambil dari `plugin.xml` setiap upload** (`preserveUIEdits` = `false`), jadi
   ubah `<description>` dan `<change-notes>` di sana, bukan lewat web: editan web tertimpa.
 - `dist/aspm-webstorm-plugin-1.5.0-marketplace.zip` di PC `uli` **bukan** isi yang tayang: file itu
