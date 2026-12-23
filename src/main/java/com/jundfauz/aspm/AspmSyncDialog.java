@@ -129,7 +129,6 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         panel.add(north, BorderLayout.NORTH);
 
         fileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        fileList.setEmptyText("No differences");
         fileList.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -360,7 +359,13 @@ final class AspmSyncDialog extends DialogWrapper implements AspmClientService.Li
         statusLabel.setForeground(error ? JBColor.RED : JBColor.foreground());
     }
 
+    /** An empty list only means "No differences" once a comparison has succeeded. */
+    private void updateEmptyText() {
+        fileList.setEmptyText(busy ? "Loading..." : data == null ? "Differences not loaded" : "No differences");
+    }
+
     private void updateButtons() {
+        updateEmptyText();
         boolean connected = client.isConnected();
         boolean ready = connected && !busy;
         boolean hasBase = data != null && data.hasBase;

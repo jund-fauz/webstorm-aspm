@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.jundfauz.aspm</id>
     <name>ASPM - Apps Script Manager</name>
-    <version>1.13.0</version>
+    <version>1.13.1</version>
     <vendor>JundFauz</vendor>
     <description><![CDATA[
 <p>Manage, push and run your Google Apps Script projects without leaving WebStorm. This plugin is the IDE client of <strong>ASPM (Apps Script Project Manager)</strong>, a free Windows app that works with <a href="https://github.com/google/clasp">clasp</a>.</p>
