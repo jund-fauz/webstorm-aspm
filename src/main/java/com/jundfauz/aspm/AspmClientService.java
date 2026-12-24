@@ -128,20 +128,25 @@ public final class AspmClientService implements Disposable {
         notifyListeners(l -> l.onLogReplaced(""));
     }
 
+    /**
+     * The ASPM project at {@code basePath}, or null. ASPM can list one folder more than once (an
+     * archived script and its replacement), so an active entry goes before an archived one.
+     */
     public ProjectItem findProjectForBasePath(String basePath) {
         if (basePath == null || basePath.isBlank()) return null;
         String target = AspmModels.normalizePath(basePath);
         StateSnapshot state = latestState;
         if (state == null || state.projects == null) return null;
+        ProjectItem archived = null;
         for (ProjectItem p : state.projects) {
-            if (AspmModels.normalizePath(p.path).equals(target)) {
-                return p;
-            }
+            if (!AspmModels.normalizePath(p.path).equals(target)) continue;
+            if (!p.archived) return p;
+            if (archived == null) archived = p;
         }
-        return null;
+        return archived;
     }
 
-    /** The ASPM project whose folder holds {@code filePath} (the deepest one), or null. */
+    /** The ASPM project whose folder holds {@code filePath} (the deepest one, active before archived), or null. */
     public ProjectItem findProjectForFile(String filePath) {
         if (filePath == null || filePath.isBlank()) return null;
         String target = AspmModels.normalizePath(filePath);
@@ -151,7 +156,8 @@ public final class AspmClientService implements Disposable {
         for (ProjectItem p : state.projects) {
             String root = AspmModels.normalizePath(p.path);
             if (root.isEmpty() || !target.startsWith(root + "\\")) continue;
-            if (best == null || root.length() > AspmModels.normalizePath(best.path).length()) best = p;
+            int deeper = best == null ? 1 : root.length() - AspmModels.normalizePath(best.path).length();
+            if (deeper > 0 || (deeper == 0 && best.archived && !p.archived)) best = p;
         }
         return best;
     }
